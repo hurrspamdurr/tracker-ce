@@ -577,6 +577,146 @@ After 057B, inversions:
 038: Maj/1st  059: Maj/2nd
 049: Min/1st  058: Min/2nd
 
+[SEND_CC_G]
+Destination: MIDI 
+
+Sends MIDI CC number set to G in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_H]
+Destination: MIDI 
+
+Sends MIDI CC number set to H in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_I]
+Destination: MIDI 
+
+Sends MIDI CC number set to I in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_J]
+Destination: MIDI 
+
+Sends MIDI CC number set to J in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_K]
+Destination: MIDI 
+
+Sends MIDI CC number set to K in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_L]
+Destination: MIDI 
+
+Sends MIDI CC number set to L in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_M]
+Destination: MIDI 
+
+Sends MIDI CC number set to M in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_N]
+Destination: MIDI 
+
+Sends MIDI CC number set to N in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_O]
+Destination: MIDI 
+
+Sends MIDI CC number set to O in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_P]
+Destination: MIDI 
+
+Sends MIDI CC number set to P in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_Q]
+Destination: MIDI 
+
+Sends MIDI CC number set to Q in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_R]
+Destination: MIDI 
+
+Sends MIDI CC number set to R in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_S]
+Destination: MIDI 
+
+Sends MIDI CC number set to S in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_T]
+Destination: MIDI 
+
+Sends MIDI CC number set to T in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_U]
+Destination: MIDI 
+
+Sends MIDI CC number set to U in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_V]
+Destination: MIDI 
+
+Sends MIDI CC number set to V in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_W]
+Destination: MIDI 
+
+Sends MIDI CC number set to W in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_X]
+Destination: MIDI 
+
+Sends MIDI CC number set to X in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_Y]
+Destination: MIDI 
+
+Sends MIDI CC number set to Y in MIDI Instrument Parameters.
+
+From 0 to 127.
+
+[SEND_CC_Z]
+Destination: MIDI 
+
+Sends MIDI CC number set to Z in MIDI Instrument Parameters.
+
+From 0 to 127.
+
 [BREAK_PATTERN]
 Destination: Pattern 
 

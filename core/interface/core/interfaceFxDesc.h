@@ -42,13 +42,33 @@ constexpr const char* const fxHintKeys[FX_COUNT] = {
     "AMP_ENV",           // FX_TYPE_AMP_ENV
     "FILTER_ENV",        // FX_TYPE_FILTER_ENV
     "GRANULAR_LENGTH",   // FX_TYPE_GRANULAR_LENGTH
+    "MIDI_CHORD",        // FX_TYPE_MIDI_CHORD
     "SEND_CC_A",         // FX_TYPE_SEND_CC_A
     "SEND_CC_B",         // FX_TYPE_SEND_CC_B
     "SEND_CC_C",         // FX_TYPE_SEND_CC_C
     "SEND_CC_D",         // FX_TYPE_SEND_CC_D
     "SEND_CC_E",         // FX_TYPE_SEND_CC_E
     "SEND_CC_F",         // FX_TYPE_SEND_CC_F
-    "MIDI_CHORD",        // FX_TYPE_MIDI_CHORD
+    "SEND_CC_G",         // FX_TYPE_SEND_CC_G
+    "SEND_CC_H",         // FX_TYPE_SEND_CC_H
+    "SEND_CC_I",         // FX_TYPE_SEND_CC_I
+    "SEND_CC_J",         // FX_TYPE_SEND_CC_J
+    "SEND_CC_K",         // FX_TYPE_SEND_CC_K
+    "SEND_CC_L",         // FX_TYPE_SEND_CC_L
+    "SEND_CC_M",         // FX_TYPE_SEND_CC_M
+    "SEND_CC_N",         // FX_TYPE_SEND_CC_N
+    "SEND_CC_O",         // FX_TYPE_SEND_CC_O
+    "SEND_CC_P",         // FX_TYPE_SEND_CC_P
+    "SEND_CC_Q",         // FX_TYPE_SEND_CC_Q
+    "SEND_CC_R",         // FX_TYPE_SEND_CC_R
+    "SEND_CC_S",         // FX_TYPE_SEND_CC_S
+    "SEND_CC_T",         // FX_TYPE_SEND_CC_T
+    "SEND_CC_U",         // FX_TYPE_SEND_CC_U
+    "SEND_CC_V",         // FX_TYPE_SEND_CC_V
+    "SEND_CC_W",         // FX_TYPE_SEND_CC_W
+    "SEND_CC_X",         // FX_TYPE_SEND_CC_X
+    "SEND_CC_Y",         // FX_TYPE_SEND_CC_Y
+    "SEND_CC_Z",         // FX_TYPE_SEND_CC_Z
     "BREAK_PATTERN",     // FX_TYPE_BREAK_PATTERN
 };
 
