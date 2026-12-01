@@ -1792,7 +1792,9 @@ void Sequencer::switchRowStep(uint8_t row) // przełączamy stepy w zależności
         }
 
         const bool pingPong = padReverseLoops[row] == kPadPlayPingPong;
-        const bool backward = !pingPong || padPingPongBack[row] != 0;
+        const bool randomPlay = padReverseLoops[row] == kPadPlayRandom;
+        const bool backward =
+          (!pingPong && !randomPlay) || (pingPong && padPingPongBack[row] != 0);
 
         player.track[row].actual_pos_absolute++;
         if (player.track[row].actual_pos_absolute > lastPos)
@@ -1804,7 +1806,12 @@ void Sequencer::switchRowStep(uint8_t row) // przełączamy stepy w zależności
                 player.track[row].actual_pos_absolute = 0;
         }
 
-        if (backward)
+        if (randomPlay)
+        {
+            player.track[row].actual_pos =
+              int16_t(utilMathRandom::random(int32_t(startPos), int32_t(lastPos) + 1));
+        }
+        else if (backward)
         {
             if (player.track[row].actual_pos <= startPos)
             {
@@ -1812,7 +1819,9 @@ void Sequencer::switchRowStep(uint8_t row) // przełączamy stepy w zależności
                 player.track[row].passCount++;
                 if (pingPong)
                     padPingPongBack[row] = 0;
-                else if (padReverseLoops[row] != kPadPlayInfinite)
+                else if (padReverseLoops[row] != kPadPlayInfinite &&
+                         padReverseLoops[row] != kPadPlayPingPong &&
+                         padReverseLoops[row] != kPadPlayRandom)
                 {
                     if (padReverseLeft[row] > 0)
                         padReverseLeft[row]--;

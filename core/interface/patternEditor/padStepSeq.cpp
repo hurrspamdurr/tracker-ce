@@ -41,7 +41,7 @@
 // These presses do not send MIDI.
 //
 // Reverse is playback state in the sequencer, not pattern data. The
-// hold list is 1..16 loops, infinite, then ping-pong. Stop clears it.
+// hold list is 1..16 loops, infinite, ping-pong, then random. Stop clears it.
 // Euclid, shift, double, and halve write the current track. New notes
 // use the last instrument, including MIDI channels on sample tracks.
 
@@ -368,7 +368,9 @@ void hideStatus()
 
 void formatReverseMode(int count, char* buf, size_t size)
 {
-    if (count == Sequencer::kPadPlayPingPong)
+    if (count == Sequencer::kPadPlayRandom)
+        snprintf(buf, size, "Random");
+    else if (count == Sequencer::kPadPlayPingPong)
         snprintf(buf, size, "Ping-pong");
     else if (count == Sequencer::kPadPlayInfinite)
         snprintf(buf, size, "Reverse inf");
@@ -712,12 +714,14 @@ int reverseListIndex(int count)
         return count - 1;
     if (count == Sequencer::kPadPlayInfinite)
         return kReverseLoopMax;
-    return kReverseLoopMax + 1;
+    if (count == Sequencer::kPadPlayPingPong)
+        return kReverseLoopMax + 1;
+    return kReverseLoopMax + 2;
 }
 
 int reverseListValue(int index)
 {
-    const int span = kReverseLoopMax + 2;
+    const int span = kReverseLoopMax + 3;
     if (index < 0)
         index = span - 1;
     if (index >= span)
@@ -726,7 +730,9 @@ int reverseListValue(int index)
         return index + 1;
     if (index == kReverseLoopMax)
         return Sequencer::kPadPlayInfinite;
-    return Sequencer::kPadPlayPingPong;
+    if (index == kReverseLoopMax + 1)
+        return Sequencer::kPadPlayPingPong;
+    return Sequencer::kPadPlayRandom;
 }
 
 void nudgeReverseLoops(int dir)

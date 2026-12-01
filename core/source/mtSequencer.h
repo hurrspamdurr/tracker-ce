@@ -966,9 +966,11 @@ class Sequencer
     // Pad-step direction. Playback only: not stored in the pattern.
     // loops == kPadPlayInfinite stays reversed until stop.
     // loops == kPadPlayPingPong alternates a forward pass and a backward pass.
+    // loops == kPadPlayRandom picks a random step inside the pattern each advance.
     // Any other value is how many pattern loops the track stays reversed.
-    // stop() clears it.
+    // stop() clears it. None of these modes write the pattern.
     static constexpr uint8_t kPadPlayInfinite = 0;
+    static constexpr uint8_t kPadPlayRandom = 254;
     static constexpr uint8_t kPadPlayPingPong = 255;
     void setPadTrackReverse(uint8_t track, bool enabled, uint8_t loops);
     bool padTrackReverseEnabled(uint8_t track) const;
