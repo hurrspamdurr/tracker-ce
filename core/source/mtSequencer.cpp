@@ -1793,8 +1793,6 @@ void Sequencer::switchRowStep(uint8_t row) // przełączamy stepy w zależności
 
         const bool pingPong = padReverseLoops[row] == kPadPlayPingPong;
         const bool randomPlay = padReverseLoops[row] == kPadPlayRandom;
-        const bool backward =
-          (!pingPong && !randomPlay) || (pingPong && padPingPongBack[row] != 0);
 
         player.track[row].actual_pos_absolute++;
         if (player.track[row].actual_pos_absolute > lastPos)
@@ -1808,20 +1806,49 @@ void Sequencer::switchRowStep(uint8_t row) // przełączamy stepy w zależności
 
         if (randomPlay)
         {
+            // One new step per advance, anywhere in this pattern. The step
+            // data itself is not written.
             player.track[row].actual_pos =
               int16_t(utilMathRandom::random(int32_t(startPos), int32_t(lastPos) + 1));
         }
-        else if (backward)
+        else if (pingPong)
         {
+            // Turn around after the end step has already been played. Wrapping
+            // to the opposite end here made the next pass look finished
+            // immediately, so only the first and last steps sounded.
+            if (padPingPongBack[row] != 0)
+            {
+                if (player.track[row].actual_pos <= startPos)
+                {
+                    padPingPongBack[row] = 0;
+                    player.track[row].actual_pos =
+                      startPos < lastPos ? int16_t(startPos + 1) : int16_t(startPos);
+                }
+                else
+                {
+                    player.track[row].actual_pos--;
+                }
+            }
+            else if (player.track[row].actual_pos >= lastPos)
+            {
+                padPingPongBack[row] = 1;
+                player.track[row].actual_pos =
+                  lastPos > startPos ? int16_t(lastPos - 1) : int16_t(lastPos);
+            }
+            else
+            {
+                player.track[row].actual_pos++;
+            }
+        }
+        else
+        {
+            // Infinite and counted reverse. Walk one step toward the start,
+            // and only when that start step has been played jump back to the end.
             if (player.track[row].actual_pos <= startPos)
             {
                 player.track[row].actual_pos = lastPos;
                 player.track[row].passCount++;
-                if (pingPong)
-                    padPingPongBack[row] = 0;
-                else if (padReverseLoops[row] != kPadPlayInfinite &&
-                         padReverseLoops[row] != kPadPlayPingPong &&
-                         padReverseLoops[row] != kPadPlayRandom)
+                if (padReverseLoops[row] != kPadPlayInfinite)
                 {
                     if (padReverseLeft[row] > 0)
                         padReverseLeft[row]--;
@@ -1832,19 +1859,6 @@ void Sequencer::switchRowStep(uint8_t row) // przełączamy stepy w zależności
             else
             {
                 player.track[row].actual_pos--;
-            }
-        }
-        else
-        {
-            player.track[row].actual_pos++;
-            if (player.track[row].actual_pos > lastPos)
-            {
-                player.track[row].actual_pos = startPos;
-                player.track[row].passCount++;
-                if (pingPong)
-                    padPingPongBack[row] = 1;
-                if (row == kAllTracks - 1)
-                    player.endOfPattern = true;
             }
         }
         return;
