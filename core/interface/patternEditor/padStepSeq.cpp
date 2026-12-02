@@ -10,6 +10,9 @@
 #include "mtSequencer.h"
 #include "mtStructs.h"
 #include "patternEditor/patternEditor.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 
 #include <stdio.h>
 
@@ -1042,7 +1045,15 @@ void formatInstrumentName(int inst, char* buf, size_t size)
 {
     if (inst >= int(SYNTH_INSTRUMENTS_START_IDX))
     {
+#ifndef PLATFORM_IMX
+        snprintf(buf,
+                 size,
+                 "%d. %s",
+                 inst + 1,
+                 otSynthSlotLabel(inst - int(SYNTH_INSTRUMENTS_START_IDX)));
+#else
         snprintf(buf, size, "Synth %d", inst - int(SYNTH_INSTRUMENTS_START_IDX) + 1);
+#endif
         return;
     }
     if (inst >= int(MIDI_INSTRUMENTS_START_IDX))
