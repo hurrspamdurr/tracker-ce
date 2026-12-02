@@ -9,6 +9,9 @@
 #include "cr_section_macros.h"
 #include "metronomeBeep.h"
 #include "mtMidi.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 #include "mtMasterEnhancer.h"
 #include "mtStructs.h"
 #include "sampleRecorder/sampleRecorder.h"
@@ -318,6 +321,9 @@ AUDIO_CORE_RAM void audioEngine::updateAudioBuffers(void* left, void* right, int
     (void)length;
     output.getStream()->setOutBuffers(left, right);
     AudioStream::update_all();
+#ifndef PLATFORM_IMX
+    otSynthRender(static_cast<int16_t*>(left), static_cast<int16_t*>(right));
+#endif
 }
 
 AUDIO_CORE_RAM void audioEngine::updateInputAudioBuffers(void* i2sData,

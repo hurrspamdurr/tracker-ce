@@ -4,6 +4,9 @@
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
 #include "midiCcExt.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
@@ -239,6 +242,9 @@ void WorkspaceProjectLoad::loadProjectFileFromWorkspace()
         else
         {
             loadMidiCcExtBeside(cProjectFileNameInWorkspace);
+#ifndef PLATFORM_IMX
+            otSynthLoadBeside(cProjectFileNameInWorkspace);
+#endif
             if (newFileManager.getCurrentProjectName()[0] == 0)
             {
                 strcpy(newFileManager.getCurrentProjectName(),

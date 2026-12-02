@@ -1,5 +1,8 @@
 #include "fileManagerDefs.h"
 #include "midiCcExt.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 #include "mtStructs.h"
 
 #include "fileManager.h"
@@ -36,7 +39,11 @@ void cFileManager::saveProjectFileToWorkspace()
 
         if (saveStatus == fileTransferEnd)
         {
-            if (!saveMidiCcExtBeside(cProjectFileNameInWorkspace))
+            if (!saveMidiCcExtBeside(cProjectFileNameInWorkspace)
+#ifndef PLATFORM_IMX
+                || !otSynthSaveBeside(cProjectFileNameInWorkspace)
+#endif
+            )
             {
                 stopOperationWithError(fmSaveError);
                 return;
