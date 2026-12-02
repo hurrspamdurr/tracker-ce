@@ -10,6 +10,9 @@
 #ifdef GUI_HANDLE_SYNTH
 #include "Synth.h"
 #endif
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 
 static const uint16_t framesPlaces[8][4] = {
     { 0 + 1, 423, 800 / 8 - 1, 55 },
@@ -487,7 +490,7 @@ void cPatternEditor::fillInstrumentNames()
           &interfaceGlobals.intrumentsNames[kSampleInstrumentsCount + i][0];
     }
 
-#ifdef FEATURE_SYNTH
+#if defined(FEATURE_SYNTH)
     for (int i = 0; i < kSynthInstrumentsCount; i++)
     {
         int listPos = i + kMidiInstrumentsCount + kSampleInstrumentsCount;
@@ -496,6 +499,15 @@ void cPatternEditor::fillInstrumentNames()
                 synth->getSynthName(i).c_str(),
                 SAMPLE_NAME_SIZE);
 
+        interfaceGlobals.ptrIntrumentsNames[listPos] = interfaceGlobals.intrumentsNames[listPos];
+    }
+#elif !defined(PLATFORM_IMX)
+    for (int i = 0; i < kSynthInstrumentsCount; i++)
+    {
+        int listPos = i + kMidiInstrumentsCount + kSampleInstrumentsCount;
+        strncpy(interfaceGlobals.intrumentsNames[listPos],
+                otSynthSlotLabel(i),
+                SAMPLE_NAME_SIZE);
         interfaceGlobals.ptrIntrumentsNames[listPos] = interfaceGlobals.intrumentsNames[listPos];
     }
 #endif

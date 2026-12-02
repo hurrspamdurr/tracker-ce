@@ -1101,7 +1101,7 @@ uint8_t Sequencer::changeInstrumentInSpecificOrder(int8_t actualValue,
               kSampleInstrumentsCount + kMidiInstrumentsCount - pos - 1;
         }
 
-#ifdef FEATURE_SYNTH
+#if defined(FEATURE_SYNTH) || !defined(PLATFORM_IMX)
         int synthInstrIdx = kSampleInstrumentsCount + kMidiInstrumentsCount;
         for (; pos < kMidiInstrumentsCount + kSynthInstrumentsCount; pos++, synthInstrIdx++)
         {

@@ -222,13 +222,12 @@ void cSongEditor::lightUpPadBoard()
     padsBacklight.clearGlobalPads(0, 1, 1);
 
     bool isBeatSlice =
-      mtProject.values.lastUsedInstrument < kSampleInstrumentsCount &&
-      mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice;
+      lastUsedInstrumentIsBeatSlice();
 
     if (isBeatSlice)
     {
         for (uint8_t pad = 0;
-             pad < mtProject.instrument[mtProject.values.lastUsedInstrument].sliceNumber;
+             pad < lastUsedInstrumentSliceCount();
              pad++)
         {
             padsBacklight.setBackLayer(1, mtConfig.values.padsLightBack, pad);
@@ -1216,8 +1215,7 @@ static void functPads(uint8_t pad, uint8_t state, int16_t)
     }
 
     bool isBeatSlice =
-      mtProject.values.lastUsedInstrument < kSampleInstrumentsCount &&
-      mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice;
+      lastUsedInstrumentIsBeatSlice();
     if (state == buttonPress)
     {
         padsBacklight.setFrontLayer(1, mtConfig.values.padsLightFront, pad);

@@ -2901,13 +2901,13 @@ void cInstrumentEditor::lightUpPadBoard()
     if (mtProject.values.lastUsedInstrument < kSampleInstrumentsCount)
     {
         isBeatSlice =
-          mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice;
+          lastUsedInstrumentIsBeatSlice();
     }
 
     if (isBeatSlice)
     {
         for (uint8_t pad = 0;
-             pad < mtProject.instrument[mtProject.values.lastUsedInstrument].sliceNumber;
+             pad < lastUsedInstrumentSliceCount();
              pad++)
         {
             padsBacklight.setBackLayer(1, mtConfig.values.padsLightBack, pad);
@@ -2933,8 +2933,7 @@ static void functMiniMiddle(uint8_t state)
     // Hold is set to button function with Press state . We have to handle it by rejecting
     // repetitive states if we don't want hold.
 
-    if (mtProject.values.lastUsedInstrument < kSampleInstrumentsCount &&
-        mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice)
+    if (lastUsedInstrumentIsBeatSlice())
     {
         int note = mtProject.instrument[mtProject.values.lastUsedInstrument].selectedSlice +
                    FIRST_BEAT_SLICE_NOTE;
@@ -2971,7 +2970,7 @@ static void functPads(uint8_t pad, uint8_t state, int16_t)
     if (mtProject.values.lastUsedInstrument < kSampleInstrumentsCount)
     {
         isBeatSlice =
-          mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice;
+          lastUsedInstrumentIsBeatSlice();
     }
 
     if (state == buttonPress)

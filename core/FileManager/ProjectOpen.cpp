@@ -4,6 +4,9 @@
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
 #include "midiCcExt.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
@@ -174,6 +177,9 @@ void ProjectOpen::loadProjectFileFromSd()
         else
         {
             loadMidiCcExtBeside(projectFilePath);
+#ifndef PLATFORM_IMX
+            otSynthLoadBeside(projectFilePath);
+#endif
         }
     }
     else if (loadStatus >= fileTransferError)
