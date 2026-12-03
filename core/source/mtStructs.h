@@ -106,7 +106,7 @@ static constexpr uint8_t kSampleInstrumentsCount = 48;
 static constexpr uint8_t kMidiInstrumentsCount = 16;
 static constexpr uint8_t kSynthInstrumentsCount = 3;
 static constexpr uint8_t kTotalInstrumentsCount =
-#ifdef FEATURE_SYNTH
+#if defined(FEATURE_SYNTH) || !defined(PLATFORM_IMX)
   kSynthInstrumentsCount +
 #endif
   kMidiInstrumentsCount + kSampleInstrumentsCount;
@@ -1180,6 +1180,24 @@ struct strRecentFile
 
 extern strMtProject mtProject;
 extern strMtConfig mtConfig;
+
+// Sample-slot reads. Instruments 48..66 are MIDI and synth; indexing
+// mtProject.instrument[] with one of those walks off the 48 sample slots.
+inline bool lastUsedInstrumentIsBeatSlice()
+{
+    const unsigned instrument = mtProject.values.lastUsedInstrument;
+    if (instrument >= kSampleInstrumentsCount)
+        return false;
+    return mtProject.instrument[instrument].playMode == playModeBeatSlice;
+}
+
+inline int lastUsedInstrumentSliceCount()
+{
+    const unsigned instrument = mtProject.values.lastUsedInstrument;
+    if (instrument >= kSampleInstrumentsCount)
+        return 0;
+    return mtProject.instrument[instrument].sliceNumber;
+}
 
 struct strMtDispSpectrum
 {

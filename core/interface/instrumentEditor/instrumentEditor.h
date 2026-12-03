@@ -24,6 +24,11 @@ enum mtInstrumentEditorMode
     mtInstEditModeSynthMacros,
     mtInstEditModeSynthPatchEdit,
 #endif
+#ifndef PLATFORM_IMX
+    mtInstEditModeOtBrowse,
+    mtInstEditModeOtMacro,
+    mtInstEditModeOtEdit,
+#endif
     mtInstEditModeCount,
 };
 
@@ -532,6 +537,19 @@ class cInstrumentEditor : public ModuleBase
     void gridChangeSelection(int direction);
     void setSection(int sectionIdx);
 
+#endif
+
+#ifndef PLATFORM_IMX
+  public:
+    void otSynthPrepare(bool freshSlot);
+    void otSynthFinish();
+    void showOtSynthScreen();
+    void bindOtSynthButtons();
+    void otSynthEncoder(int value);
+    void otSynthUpDown(int dir);
+    void otSynthOtherSlot(int dir);
+    void otSynthButton(uint8_t button, uint8_t state);
+    void otSynthPads(uint8_t pad, uint8_t state, int16_t velo);
 #endif
 };
 

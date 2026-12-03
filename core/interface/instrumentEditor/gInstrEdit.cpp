@@ -354,6 +354,11 @@ void cInstrumentEditor::showTitleBar()
             break;
         }
         case mtInstEditModeInstrSynth: label = "Instrument MIDI Mapping"; break;
+#ifndef PLATFORM_IMX
+        case mtInstEditModeOtBrowse: label = "Synth Patch 1/3"; break;
+        case mtInstEditModeOtMacro: label = "Synth Macros 2/3"; break;
+        case mtInstEditModeOtEdit: label = "Edit Patch 3/3"; break;
+#endif
 #if GUI_HANDLE_SYNTH
         case mtInstEditModeSynth: label = "Synth Parameters 1/2"; break;
         case mtInstEditModeSynthMacros: label = "Synth Macros 2/2"; break;

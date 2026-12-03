@@ -8,6 +8,9 @@
 #include "log.h"
 #include "mtAudioEngine.h"
 #include "midiCcExt.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 #include "mtSequencer.h"
 #include "mtStructs.h"
 #include "sampleRecorder/sampleRecorder.h"
@@ -573,7 +576,16 @@ AUDIO_CORE_RAM void Sequencer::play_microStep(int row)
                 }
                 else if (isSynthInstrument(stepToSend.instrument))
                 {
-                    // CC A..F are synth macros and already returned above. G..Z are not.
+#ifndef PLATFORM_IMX
+                    // A..F move the slot's patch macros. G..Z are not synth macros.
+                    if (ccSlot < 6)
+                    {
+                        const int synthIdx =
+                          instrumentIdxToMidiChannel(stepToSend.instrument) - 1;
+                        const int sent = _fx.value < 0 ? 0 : (_fx.value > 127 ? 127 : _fx.value);
+                        otSynthSetMacro(synthIdx, ccSlot, sent);
+                    }
+#endif
                     killFxOnSlot(row, fxIndex);
                     atLeastOneFx = 1;
                 }
@@ -1553,6 +1565,9 @@ void Sequencer::stop(StopContext context)
 
     songTimer.stop();
     stopAllOpenNotes();
+#ifndef PLATFORM_IMX
+    otSynthAllNotesOff();
+#endif
     cancelFxes();
 
     player.isPlay = 0;
@@ -2663,6 +2678,12 @@ AUDIO_CORE_RAM void Sequencer::sendNoteOn(uint8_t track,
 
             velocity = clamp(velocity + deltaPerformanceVelocityFx, 0, kMaxMidiVelocity);
 
+#ifndef PLATFORM_IMX
+            // An empty volume column is full velocity for macro M7. An explicit
+            // volume has already been mapped into the MIDI range above.
+            if (toSynth && step->volume < 0)
+                velocity = kMaxMidiVelocity;
+#endif
             sendMidiNoteOn(
               step->note, velocity, instrumentIdxToMidiChannel(step->instrument), toSynth);
         }

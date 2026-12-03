@@ -6,6 +6,9 @@
 #include "Profiler.h"
 #include "Synth.h"
 #endif
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 
 TitleBar titleBar;
 
@@ -149,6 +152,12 @@ void TitleBar::showCurrentInstrumentOnRightLabel()
                 synth->getSynthName((idx - SYNTH_INSTRUMENTS_START_IDX)).c_str(),
                 SAMPLE_NAME_SIZE);
         actualInstrName[SAMPLE_NAME_SIZE] = 0;
+#else
+        snprintf(actualInstrName,
+                 SAMPLE_NAME_SIZE,
+                 "%d. %s",
+                 idx + 1,
+                 otSynthSlotLabel(idx - SYNTH_INSTRUMENTS_START_IDX));
 #endif
     }
     else if (idx >= MIDI_INSTRUMENTS_START_IDX)

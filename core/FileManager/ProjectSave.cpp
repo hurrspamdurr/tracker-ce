@@ -5,6 +5,9 @@
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
 #include "midiCcExt.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
@@ -191,6 +194,11 @@ void ProjectSave::copyProject()
     saveMidiCcExtBeside(cProjectFileNameInWorkspace);
     if (!saveMidiCcExtBeside(destProjectFilePath))
         operationError();
+#ifndef PLATFORM_IMX
+    otSynthSaveBeside(cProjectFileNameInWorkspace);
+    if (!otSynthSaveBeside(destProjectFilePath))
+        operationError();
+#endif
 }
 
 bool ProjectSave::copyPaterns(int& idx)

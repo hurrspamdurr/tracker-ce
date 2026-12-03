@@ -162,7 +162,7 @@ void cGraphicProcessing::processSpectrum(strSampleMemory* sampleMemory,
                                          uint32_t wt_pos)
 {
     // uwaga tu wazna kolejnosc + do sprawdzenia
-    if (mtProject.values.lastUsedInstrument < 0 ||
+    if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount ||
         mtProject.instrument[mtProject.values.lastUsedInstrument].isActive == 0)
     {
         for (uint16_t i = 0; i < 600; i++)

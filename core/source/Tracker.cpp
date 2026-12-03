@@ -6,6 +6,9 @@
 #include "elapsedMillis.h"
 #include "fileManager.h"
 #include "midiCcExt.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 #include "mtAudioEngine.h"
 #include "mtAudioExport.h"
 #include "mtConfig.h"
@@ -100,6 +103,9 @@ void TrackerImpl::init(Platform* platform)
 
     // External RAM is up: initHardware() has already clocked the SDRAM.
     resetMidiCcExt();
+#ifndef PLATFORM_IMX
+    otSynthReset();
+#endif
 
     initWavetableEnvelopes();
 

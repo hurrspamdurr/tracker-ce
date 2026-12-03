@@ -1,5 +1,9 @@
 #include "mtSequencer.h"
 
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
+
 #include "configEditor/configEditor.h"
 #include "instrumentEditor/instrumentEditor.h"
 #include "patternEditor/patternEditor.h"
@@ -672,6 +676,8 @@ void sendMidiNoteOn(uint8_t note, uint8_t velo, uint8_t channel, bool toSynth)
 #ifdef FEATURE_SYNTH
         TrackerImpl::getInstance()->getSynth().getVirtualMidiPort()->sendNoteOn(
           note, velo, channel);
+#else
+        otSynthNoteOn(int(channel) - 1, note, velo);
 #endif
         return;
     }
@@ -703,6 +709,8 @@ void sendMidiNoteOff(uint8_t note, [[maybe_unused]] uint8_t velo, uint8_t channe
     {
 #ifdef FEATURE_SYNTH
         TrackerImpl::getInstance()->getSynth().getVirtualMidiPort()->sendNoteOff(note, 0, channel);
+#else
+        otSynthNoteOff(int(channel) - 1, note);
 #endif
         return;
     }

@@ -84,9 +84,23 @@ void cInstrumentEditor::start(uint32_t options)
 {
     moduleRefresh = 1;
 
-    if (mtProject.values.lastUsedInstrument >= SYNTH_INSTRUMENTS_START_IDX + kSynthParts)
+#ifndef PLATFORM_IMX
+    const bool otScreenWasOpen =
+      mode == mtInstEditModeOtBrowse || mode == mtInstEditModeOtMacro ||
+      mode == mtInstEditModeOtEdit;
+#else
+    const bool otScreenWasOpen = false;
+#endif
+
     {
-        mtProject.values.lastUsedInstrument = 0;
+        const int synthEnd = SYNTH_INSTRUMENTS_START_IDX +
+#if defined(FEATURE_SYNTH) || !defined(PLATFORM_IMX)
+                             kSynthInstrumentsCount;
+#else
+                             kSynthParts;
+#endif
+        if (mtProject.values.lastUsedInstrument >= synthEnd)
+            mtProject.values.lastUsedInstrument = 0;
     }
 
     // adjust mode when instrument is other than current mode expects
@@ -98,6 +112,12 @@ void cInstrumentEditor::start(uint32_t options)
             if (mtProject.values.lastUsedInstrument >= SYNTH_INSTRUMENTS_START_IDX)
             {
                 mode = mtInstEditModeSynth;
+            }
+            else
+#elif !defined(PLATFORM_IMX)
+            if (isSynthInstrument(mtProject.values.lastUsedInstrument))
+            {
+                mode = mtInstEditModeOtBrowse;
             }
             else
 #endif
@@ -119,6 +139,12 @@ void cInstrumentEditor::start(uint32_t options)
             if (mtProject.values.lastUsedInstrument >= SYNTH_INSTRUMENTS_START_IDX)
             {
                 mode = mtInstEditModeSynthMacros;
+            }
+            else
+#elif !defined(PLATFORM_IMX)
+            if (isSynthInstrument(mtProject.values.lastUsedInstrument))
+            {
+                mode = mtInstEditModeOtMacro;
             }
             else
 #endif
@@ -144,6 +170,11 @@ void cInstrumentEditor::start(uint32_t options)
         {
             if (isSynthInstrument(mtProject.values.lastUsedInstrument))
             {
+#ifndef PLATFORM_IMX
+                if (mode != mtInstEditModeOtBrowse && mode != mtInstEditModeOtMacro &&
+                    mode != mtInstEditModeOtEdit)
+                    mode = mtInstEditModeOtBrowse;
+#endif
             }
             else if (isMidiInstrument(mtProject.values.lastUsedInstrument))
             {
@@ -170,6 +201,14 @@ void cInstrumentEditor::start(uint32_t options)
                 {
                     mode = mtInstEditModeSynth;
                 }
+            }
+            else
+#elif !defined(PLATFORM_IMX)
+            if (isSynthInstrument(mtProject.values.lastUsedInstrument))
+            {
+                if (mode != mtInstEditModeOtBrowse && mode != mtInstEditModeOtMacro &&
+                    mode != mtInstEditModeOtEdit)
+                    mode = mtInstEditModeOtBrowse;
             }
             else
 #endif
@@ -264,6 +303,18 @@ void cInstrumentEditor::start(uint32_t options)
             break;
         }
 #endif
+#ifndef PLATFORM_IMX
+        case mtInstEditModeOtBrowse:
+        case mtInstEditModeOtMacro:
+        case mtInstEditModeOtEdit:
+        {
+            otSynthPrepare(!otScreenWasOpen);
+            showOtSynthScreen();
+            setDefaultScreenFunct();
+            bindOtSynthButtons();
+            break;
+        }
+#endif
         default:
         {
             showInstrumentParams();
@@ -290,6 +341,9 @@ void cInstrumentEditor::stop()
     }
 
     moduleRefresh = 0;
+#ifndef PLATFORM_IMX
+    otSynthFinish();
+#endif
 #if GUI_HANDLE_SYNTH
     exitSynthEditor();
     cleanPatchEditorResources();
@@ -309,7 +363,13 @@ uint8_t cInstrumentEditor::getCurrentModeIdx()
 #if GUI_HANDLE_SYNTH
     return (mode == mtInstEditModeEnv || mode == mtInstEditModeSynthMacros) ? 1 : 0;
 #else
-    return (mode == mtInstEditModeEnv) ? 1 : 0;
+    return (mode == mtInstEditModeEnv
+#ifndef PLATFORM_IMX
+            || mode == mtInstEditModeOtMacro
+#endif
+            )
+             ? 1
+             : 0;
 #endif
 }
 
@@ -1038,6 +1098,20 @@ static void functSwitchMode()
 
     IE->clearAllNodes();
     IE->cancelMultiFrame();
+
+#ifndef PLATFORM_IMX
+    if (isSynthInstrument(mtProject.values.lastUsedInstrument))
+    {
+        if (IE->mode == mtInstEditModeOtBrowse)
+            IE->mode = mtInstEditModeOtMacro;
+        else if (IE->mode == mtInstEditModeOtMacro)
+            IE->mode = mtInstEditModeOtEdit;
+        else
+            IE->mode = mtInstEditModeOtBrowse;
+        IE->start(0);
+        return;
+    }
+#endif
 
     if (IE->mode == mtInstEditModeParams)
     {
@@ -2849,13 +2923,13 @@ void cInstrumentEditor::lightUpPadBoard()
     if (mtProject.values.lastUsedInstrument < kSampleInstrumentsCount)
     {
         isBeatSlice =
-          mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice;
+          lastUsedInstrumentIsBeatSlice();
     }
 
     if (isBeatSlice)
     {
         for (uint8_t pad = 0;
-             pad < mtProject.instrument[mtProject.values.lastUsedInstrument].sliceNumber;
+             pad < lastUsedInstrumentSliceCount();
              pad++)
         {
             padsBacklight.setBackLayer(1, mtConfig.values.padsLightBack, pad);
@@ -2881,7 +2955,7 @@ static void functMiniMiddle(uint8_t state)
     // Hold is set to button function with Press state . We have to handle it by rejecting
     // repetitive states if we don't want hold.
 
-    if (mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice)
+    if (lastUsedInstrumentIsBeatSlice())
     {
         int note = mtProject.instrument[mtProject.values.lastUsedInstrument].selectedSlice +
                    FIRST_BEAT_SLICE_NOTE;
@@ -2918,7 +2992,7 @@ static void functPads(uint8_t pad, uint8_t state, int16_t)
     if (mtProject.values.lastUsedInstrument < kSampleInstrumentsCount)
     {
         isBeatSlice =
-          mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice;
+          lastUsedInstrumentIsBeatSlice();
     }
 
     if (state == buttonPress)
