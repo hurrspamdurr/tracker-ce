@@ -27,6 +27,7 @@ enum mtInstrumentEditorMode
 #ifndef PLATFORM_IMX
     mtInstEditModeOtBrowse,
     mtInstEditModeOtMacro,
+    mtInstEditModeOtEdit,
 #endif
     mtInstEditModeCount,
 };
