@@ -86,7 +86,8 @@ void cInstrumentEditor::start(uint32_t options)
 
 #ifndef PLATFORM_IMX
     const bool otScreenWasOpen =
-      mode == mtInstEditModeOtBrowse || mode == mtInstEditModeOtMacro;
+      mode == mtInstEditModeOtBrowse || mode == mtInstEditModeOtMacro ||
+      mode == mtInstEditModeOtEdit;
 #else
     const bool otScreenWasOpen = false;
 #endif
@@ -170,7 +171,8 @@ void cInstrumentEditor::start(uint32_t options)
             if (isSynthInstrument(mtProject.values.lastUsedInstrument))
             {
 #ifndef PLATFORM_IMX
-                if (mode != mtInstEditModeOtBrowse && mode != mtInstEditModeOtMacro)
+                if (mode != mtInstEditModeOtBrowse && mode != mtInstEditModeOtMacro &&
+                    mode != mtInstEditModeOtEdit)
                     mode = mtInstEditModeOtBrowse;
 #endif
             }
@@ -204,7 +206,8 @@ void cInstrumentEditor::start(uint32_t options)
 #elif !defined(PLATFORM_IMX)
             if (isSynthInstrument(mtProject.values.lastUsedInstrument))
             {
-                if (mode != mtInstEditModeOtBrowse && mode != mtInstEditModeOtMacro)
+                if (mode != mtInstEditModeOtBrowse && mode != mtInstEditModeOtMacro &&
+                    mode != mtInstEditModeOtEdit)
                     mode = mtInstEditModeOtBrowse;
             }
             else
@@ -303,6 +306,7 @@ void cInstrumentEditor::start(uint32_t options)
 #ifndef PLATFORM_IMX
         case mtInstEditModeOtBrowse:
         case mtInstEditModeOtMacro:
+        case mtInstEditModeOtEdit:
         {
             otSynthPrepare(!otScreenWasOpen);
             showOtSynthScreen();
@@ -1100,6 +1104,8 @@ static void functSwitchMode()
     {
         if (IE->mode == mtInstEditModeOtBrowse)
             IE->mode = mtInstEditModeOtMacro;
+        else if (IE->mode == mtInstEditModeOtMacro)
+            IE->mode = mtInstEditModeOtEdit;
         else
             IE->mode = mtInstEditModeOtBrowse;
         IE->start(0);

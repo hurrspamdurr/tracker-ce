@@ -4,6 +4,7 @@
 
 #include "fileManager.h"
 #include "formats/patch_pb.h"
+#include "instrumentEditor/otParamUi.h"
 #include "mtPadBoard.h"
 #include "mtPadsBacklight.h"
 #include "otSynth.h"
@@ -35,6 +36,8 @@ bool gDirty = false;
 bool gNaming = false;
 int gSel = 0;
 int gMacroSel = 0;
+int gSection = 0;
+int gParamPos = 0;
 int gAudition = 100;
 int gFileCount = 0;
 char gFileStore[kMaxFiles * kNameCap];
@@ -191,6 +194,8 @@ void toggleEngine()
     otSynthSetEngine(gSlot, next);
     gSavedName[gSlot][0] = 0;
     gSel = 1;
+    gSection = 0;
+    gParamPos = 0;
     scanFiles();
     audition();
 }
@@ -231,6 +236,108 @@ void rebuildBrowse()
         gSel = gRowCount - 1;
     if (gSel < 0)
         gSel = 0;
+}
+
+void clampSection()
+{
+    const int count = otSectionCount(otSynthEngineId(gSlot));
+    if (count <= 0)
+    {
+        gSection = 0;
+        gParamPos = 0;
+        return;
+    }
+    if (gSection >= count)
+        gSection = count - 1;
+    if (gSection < 0)
+        gSection = 0;
+    const int rows = otSectionParamCount(otSynthEngineId(gSlot), gSection);
+    const int macro = otSectionMacro(otSynthEngineId(gSlot), gSection);
+    const int limit = macro >= 0 ? 0 : (rows > 0 ? rows - 1 : 0);
+    if (gParamPos > limit)
+        gParamPos = limit;
+    if (gParamPos < 0)
+        gParamPos = 0;
+}
+
+void rebuildEdit()
+{
+    const int engine = otSynthEngineId(gSlot);
+    clampSection();
+    const int macro = otSectionMacro(engine, gSection);
+    if (macro >= 0)
+    {
+        const int value = macro < 6 ? int(otSynthMacroValue(gSlot, macro)) : gAudition;
+        std::snprintf(gRows[0], 40, "%s  %3d", otSynthMacroName(gSlot, macro), value);
+        gRowPtr[0] = gRows[0];
+        gRowCount = 1;
+        gParamPos = 0;
+        return;
+    }
+    const int rows = otSectionParamCount(engine, gSection);
+    gRowCount = 0;
+    for (int i = 0; i < rows && gRowCount < 40; i++)
+    {
+        const int index = otSectionParamIndex(engine, gSection, i);
+        char shown[16];
+        otFormatParam(engine, index, otSynthParam(gSlot, index), shown, int(sizeof(shown)));
+        std::snprintf(gRows[gRowCount], 40, "%-14.14s %s", otParamLabel(engine, index), shown);
+        gRowPtr[gRowCount] = gRows[gRowCount];
+        gRowCount++;
+    }
+    if (gRowCount == 0)
+    {
+        std::snprintf(gRows[0], 40, "%s", otSectionName(engine, gSection));
+        gRowPtr[0] = gRows[0];
+        gRowCount = 1;
+    }
+}
+
+void lightSections()
+{
+    padsBacklight.clearGlobalPads(0, 1, 1);
+    const int count = otSectionCount(otSynthEngineId(gSlot));
+    for (int section = 0; section < count && section < 16; section++)
+    {
+        const int pad = (section / 4) * 12 + (section % 4);
+        if (section == gSection)
+            padsBacklight.setFrontLayer(1, mtConfig.values.padsLightFront, uint8_t(pad));
+        else
+            padsBacklight.setBackLayer(1, mtConfig.values.padsLightBack, uint8_t(pad));
+    }
+}
+
+void stepEdit(int delta)
+{
+    const int engine = otSynthEngineId(gSlot);
+    const int macro = otSectionMacro(engine, gSection);
+    if (macro >= 0)
+    {
+        if (macro < 6)
+        {
+            int value = int(otSynthMacroValue(gSlot, macro)) + delta;
+            if (value < 0)
+                value = 0;
+            if (value > 127)
+                value = 127;
+            otSynthSetMacro(gSlot, macro, value);
+        }
+        else
+        {
+            gAudition += delta;
+            if (gAudition < 1)
+                gAudition = 1;
+            if (gAudition > 127)
+                gAudition = 127;
+        }
+        return;
+    }
+    const int index = otSectionParamIndex(engine, gSection, gParamPos);
+    if (index < 0)
+        return;
+    markDirty();
+    const float next = otStepParam(engine, index, otSynthParam(gSlot, index), delta);
+    otSynthSetParam(gSlot, index, next);
 }
 
 void rebuildMacros()
@@ -319,6 +426,12 @@ void cInstrumentEditor::showOtSynthScreen()
         captions[0] = "Engine";
         captions[1] = "Load";
     }
+    else if (mode == mtInstEditModeOtEdit)
+    {
+        captions[0] = "Init";
+        captions[1] = "Save";
+        captions[2] = "Save As";
+    }
     else
     {
         captions[0] = "Save";
@@ -335,12 +448,16 @@ void cInstrumentEditor::showOtSynthScreen()
 
     if (mode == mtInstEditModeOtBrowse)
         rebuildBrowse();
+    else if (mode == mtInstEditModeOtEdit)
+        rebuildEdit();
     else
         rebuildMacros();
 
     list1Data.linesCount = 12;
     list1Data.length = uint16_t(gRowCount);
-    list1Data.start = int16_t(mode == mtInstEditModeOtBrowse ? gSel : gMacroSel);
+    const int shownRow =
+      mode == mtInstEditModeOtBrowse ? gSel : (mode == mtInstEditModeOtEdit ? gParamPos : gMacroSel);
+    list1Data.start = int16_t(shownRow);
     list1Data.data = gRowPtr;
     list1Data.lineWidthMax = 640;
     list1Data.lineTextLenMax = 36;
@@ -354,6 +471,8 @@ void cInstrumentEditor::showOtSynthScreen()
     display.setControlValue(bgLabel, 255);
     display.setControlShow(bgLabel);
     display.refreshControl(bgLabel);
+    if (mode == mtInstEditModeOtEdit)
+        lightSections();
     display.synchronizeRefresh();
 }
 
@@ -387,6 +506,12 @@ void cInstrumentEditor::otSynthEncoder(int value)
         showOtSynthScreen();
         return;
     }
+    if (mode == mtInstEditModeOtEdit)
+    {
+        stepEdit(value);
+        showOtSynthScreen();
+        return;
+    }
     if (gMacroSel < 6)
     {
         int v = int(otSynthMacroValue(gSlot, gMacroSel)) + value;
@@ -417,6 +542,19 @@ void cInstrumentEditor::otSynthUpDown(int dir)
         otSynthEncoder(dir);
         return;
     }
+    if (mode == mtInstEditModeOtEdit)
+    {
+        const int rows = otSectionParamCount(otSynthEngineId(gSlot), gSection);
+        if (rows <= 0)
+            return;
+        gParamPos += dir;
+        if (gParamPos < 0)
+            gParamPos = 0;
+        if (gParamPos >= rows)
+            gParamPos = rows - 1;
+        showOtSynthScreen();
+        return;
+    }
     gMacroSel += dir;
     if (gMacroSel < 0)
         gMacroSel = 0;
@@ -437,6 +575,8 @@ void cInstrumentEditor::otSynthOtherSlot(int dir)
     gDirty = false;
     gSel = 0;
     gMacroSel = 0;
+    gSection = 0;
+    gParamPos = 0;
     scanFiles();
     titleBar->showCurrentInstrumentOnRightLabel();
     showOtSynthScreen();
@@ -485,14 +625,26 @@ void cInstrumentEditor::otSynthButton(uint8_t button, uint8_t state)
         }
         return;
     }
-    if (button == interfaceButton0)
+    if (mode == mtInstEditModeOtEdit && button == interfaceButton0)
     {
-        otSynthBakeMacros(gSlot);
+        markDirty();
+        otSynthLoadInit(gSlot);
+        gSavedName[gSlot][0] = 0;
+        gSection = 0;
+        gParamPos = 0;
+        audition();
+        showOtSynthScreen();
+        return;
+    }
+    if (button == interfaceButton0 || (mode == mtInstEditModeOtEdit && button == interfaceButton1))
+    {
+        if (mode == mtInstEditModeOtMacro)
+            otSynthBakeMacros(gSlot);
         const bool ok = persistSlot(true);
         titleBar->setTitle(ok ? "Patch saved" : "Save failed");
         showOtSynthScreen();
     }
-    else if (button == interfaceButton1)
+    else if (button == interfaceButton1 || (mode == mtInstEditModeOtEdit && button == interfaceButton2))
     {
         char seed[17];
         if (gSavedName[gSlot][0])
@@ -511,6 +663,20 @@ void cInstrumentEditor::otSynthPads(uint8_t pad, uint8_t state, int16_t velo)
     if (gNaming || keyboardManager.getState())
     {
         keyboardManager.onPadChange(pad, state);
+        return;
+    }
+    if (mode == mtInstEditModeOtEdit && (pad % 12) < 4)
+    {
+        if (state == buttonPress)
+        {
+            const int section = int(pad / 12) * 4 + int(pad % 12);
+            if (section < otSectionCount(otSynthEngineId(gSlot)))
+            {
+                gSection = section;
+                gParamPos = 0;
+                showOtSynthScreen();
+            }
+        }
         return;
     }
     if (state == buttonPress)
