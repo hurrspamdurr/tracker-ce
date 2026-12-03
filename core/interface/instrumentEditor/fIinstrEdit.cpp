@@ -84,9 +84,22 @@ void cInstrumentEditor::start(uint32_t options)
 {
     moduleRefresh = 1;
 
-    if (mtProject.values.lastUsedInstrument >= SYNTH_INSTRUMENTS_START_IDX + kSynthParts)
+#ifndef PLATFORM_IMX
+    const bool otScreenWasOpen =
+      mode == mtInstEditModeOtBrowse || mode == mtInstEditModeOtMacro;
+#else
+    const bool otScreenWasOpen = false;
+#endif
+
     {
-        mtProject.values.lastUsedInstrument = 0;
+        const int synthEnd = SYNTH_INSTRUMENTS_START_IDX +
+#if defined(FEATURE_SYNTH) || !defined(PLATFORM_IMX)
+                             kSynthInstrumentsCount;
+#else
+                             kSynthParts;
+#endif
+        if (mtProject.values.lastUsedInstrument >= synthEnd)
+            mtProject.values.lastUsedInstrument = 0;
     }
 
     // adjust mode when instrument is other than current mode expects
@@ -98,6 +111,12 @@ void cInstrumentEditor::start(uint32_t options)
             if (mtProject.values.lastUsedInstrument >= SYNTH_INSTRUMENTS_START_IDX)
             {
                 mode = mtInstEditModeSynth;
+            }
+            else
+#elif !defined(PLATFORM_IMX)
+            if (isSynthInstrument(mtProject.values.lastUsedInstrument))
+            {
+                mode = mtInstEditModeOtBrowse;
             }
             else
 #endif
@@ -119,6 +138,12 @@ void cInstrumentEditor::start(uint32_t options)
             if (mtProject.values.lastUsedInstrument >= SYNTH_INSTRUMENTS_START_IDX)
             {
                 mode = mtInstEditModeSynthMacros;
+            }
+            else
+#elif !defined(PLATFORM_IMX)
+            if (isSynthInstrument(mtProject.values.lastUsedInstrument))
+            {
+                mode = mtInstEditModeOtMacro;
             }
             else
 #endif
@@ -144,6 +169,10 @@ void cInstrumentEditor::start(uint32_t options)
         {
             if (isSynthInstrument(mtProject.values.lastUsedInstrument))
             {
+#ifndef PLATFORM_IMX
+                if (mode != mtInstEditModeOtBrowse && mode != mtInstEditModeOtMacro)
+                    mode = mtInstEditModeOtBrowse;
+#endif
             }
             else if (isMidiInstrument(mtProject.values.lastUsedInstrument))
             {
@@ -170,6 +199,13 @@ void cInstrumentEditor::start(uint32_t options)
                 {
                     mode = mtInstEditModeSynth;
                 }
+            }
+            else
+#elif !defined(PLATFORM_IMX)
+            if (isSynthInstrument(mtProject.values.lastUsedInstrument))
+            {
+                if (mode != mtInstEditModeOtBrowse && mode != mtInstEditModeOtMacro)
+                    mode = mtInstEditModeOtBrowse;
             }
             else
 #endif
@@ -264,6 +300,17 @@ void cInstrumentEditor::start(uint32_t options)
             break;
         }
 #endif
+#ifndef PLATFORM_IMX
+        case mtInstEditModeOtBrowse:
+        case mtInstEditModeOtMacro:
+        {
+            otSynthPrepare(!otScreenWasOpen);
+            showOtSynthScreen();
+            setDefaultScreenFunct();
+            bindOtSynthButtons();
+            break;
+        }
+#endif
         default:
         {
             showInstrumentParams();
@@ -290,6 +337,9 @@ void cInstrumentEditor::stop()
     }
 
     moduleRefresh = 0;
+#ifndef PLATFORM_IMX
+    otSynthFinish();
+#endif
 #if GUI_HANDLE_SYNTH
     exitSynthEditor();
     cleanPatchEditorResources();
@@ -309,7 +359,13 @@ uint8_t cInstrumentEditor::getCurrentModeIdx()
 #if GUI_HANDLE_SYNTH
     return (mode == mtInstEditModeEnv || mode == mtInstEditModeSynthMacros) ? 1 : 0;
 #else
-    return (mode == mtInstEditModeEnv) ? 1 : 0;
+    return (mode == mtInstEditModeEnv
+#ifndef PLATFORM_IMX
+            || mode == mtInstEditModeOtMacro
+#endif
+            )
+             ? 1
+             : 0;
 #endif
 }
 
@@ -1038,6 +1094,18 @@ static void functSwitchMode()
 
     IE->clearAllNodes();
     IE->cancelMultiFrame();
+
+#ifndef PLATFORM_IMX
+    if (isSynthInstrument(mtProject.values.lastUsedInstrument))
+    {
+        if (IE->mode == mtInstEditModeOtBrowse)
+            IE->mode = mtInstEditModeOtMacro;
+        else
+            IE->mode = mtInstEditModeOtBrowse;
+        IE->start(0);
+        return;
+    }
+#endif
 
     if (IE->mode == mtInstEditModeParams)
     {

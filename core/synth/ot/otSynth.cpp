@@ -9,6 +9,8 @@
 #include "interruptsControl.h"
 #include "mtSequencer.h"
 #include "TrackerImpl.h"
+#include "fileManager.h"
+#include "fileManagerDefs.h"
 
 #include <cmath>
 #include <cstdio>
@@ -52,16 +54,28 @@ const char* kFallback[kSlots] = {
     "Patches/WTFM/S3.patch",
 };
 const int32_t kDefaultEngine[kSlots] = {
-    ot::kSynthEngineWtfm, ot::kSynthEngineAcd, ot::kSynthEngineWtfm};
+    ot::kSynthEngineWtfm,
+#if defined(OT_NO_ACD)
+    ot::kSynthEngineWtfm,
+#else
+    ot::kSynthEngineAcd,
+#endif
+    ot::kSynthEngineWtfm};
 
 ot::audio::ISynthEngine* engineFor(int32_t id)
 {
     if (id == ot::kSynthEngineWtfm)
         return ot::audio::wtfm::engine();
+#if !defined(OT_NO_ACD)
     if (id == ot::kSynthEngineAcd)
         return ot::audio::synthAcdEngine();
+#endif
     return nullptr;
 }
+
+ot::SynthPatch gHoldPatch;
+uint8_t gHoldMacro[ot::audio::kSynthSeqMacros];
+int gHoldSlot = -1;
 
 void refreshLabel(int slot)
 {
@@ -542,6 +556,208 @@ const char* otSynthSlotLabel(int slot)
     if (slot < 0 || slot >= kSlots)
         return "";
     return gLabel[slot];
+}
+
+int otSynthEngineId(int slot)
+{
+    if (slot < 0 || slot >= kSlots)
+        return 0;
+    return gSlot[slot].patch.engine;
+}
+
+bool otSynthEngineAvailable(int engineId)
+{
+    return engineFor(engineId) != nullptr;
+}
+
+bool otSynthSetEngine(int slot, int engineId)
+{
+    if (slot < 0 || slot >= kSlots || !engineFor(engineId))
+        return false;
+    otSynthRelease(slot);
+    DISABLE_AUDIO_INTERRUPTS();
+    std::memset(&gSlot[slot].patch, 0, sizeof(gSlot[slot].patch));
+    ot::patchInit(engineId, &gSlot[slot].patch);
+    bindSlot(slot);
+    ENABLE_AUDIO_INTERRUPTS();
+    return true;
+}
+
+bool otSynthLoadInit(int slot)
+{
+    return otSynthSetEngine(slot, otSynthEngineId(slot));
+}
+
+bool otSynthLoadFile(int slot, const char* path)
+{
+    if (slot < 0 || slot >= kSlots || !path)
+        return false;
+    DISABLE_AUDIO_INTERRUPTS();
+    otSynthRelease(slot);
+    const bool ok = loadPatchPath(slot, path);
+    ENABLE_AUDIO_INTERRUPTS();
+    return ok;
+}
+
+static bool saveEncoded(int slot, const char* path)
+{
+    size_t written = 0;
+    if (ot::encodePatch(gSlot[slot].patch, gPatchFile, sizeof(gPatchFile), &written) !=
+        ot::PatchStatus::kOk)
+        return false;
+    return writeWholeFile(path, gPatchFile, written);
+}
+
+bool otSynthSaveSlot(int slot)
+{
+    if (slot < 0 || slot >= kSlots)
+        return false;
+    char side[32];
+    std::snprintf(side, sizeof(side), "Workspace/project.os%d", slot + 1);
+    bool ok = saveEncoded(slot, side);
+
+    const char* projectName = newFileManager.getCurrentProjectName();
+    const char* projectPath = newFileManager.getCurrentProjectPath();
+    if (projectName && projectName[0] && projectPath)
+    {
+        char projectFile[PATCH_SIZE];
+        std::snprintf(projectFile,
+                      sizeof(projectFile),
+                      cProjectFileInProjectsFormat,
+                      projectPath,
+                      projectName);
+        char slotFile[PATCH_SIZE];
+        if (sidePath(slotFile, sizeof(slotFile), projectFile, slot))
+            ok = saveEncoded(slot, slotFile) && ok;
+    }
+    return ok;
+}
+
+bool otSynthSaveNamed(int slot, const char* name)
+{
+    if (slot < 0 || slot >= kSlots || !name || !name[0])
+        return false;
+    const char* engine = ot::patchEngineName(gSlot[slot].patch.engine);
+    if (!engine)
+        return false;
+    FileSystem* fs = fileSystem();
+    if (!fs)
+        return false;
+    fs->mkdir(0, "Patches");
+    char dir[40];
+    std::snprintf(dir, sizeof(dir), "Patches/%s", engine);
+    fs->mkdir(0, dir);
+    char path[64];
+    std::snprintf(path, sizeof(path), "Patches/%s/%s.patch", engine, name);
+    if (!saveEncoded(slot, path))
+        return false;
+    return otSynthSaveSlot(slot);
+}
+
+void otSynthBakeMacros(int slot)
+{
+    if (slot < 0 || slot >= kSlots)
+        return;
+    DISABLE_AUDIO_INTERRUPTS();
+    Slot& s = gSlot[slot];
+    float baked[ot::kPatchMaxParams];
+    const int count = ot::audio::synthEffectiveParams(s.patch, s.macro, 1.0f, baked);
+    for (int i = 0; i < count; i++)
+        ot::audio::synthParamSet(s.patch, i, baked[i]);
+    bindSlot(slot);
+    ENABLE_AUDIO_INTERRUPTS();
+}
+
+const char* otSynthMacroName(int slot, int macro)
+{
+    static char fallback[12];
+    if (slot < 0 || slot >= kSlots || macro < 0 || macro >= ot::kPatchMacros)
+        return "";
+    const ot::PatchMacro& m = gSlot[slot].patch.macros[macro];
+    if (m.nameLen > 0 && m.name[0])
+        return m.name;
+    std::snprintf(fallback, sizeof(fallback), "Macro %d", macro + 1);
+    return fallback;
+}
+
+uint8_t otSynthMacroValue(int slot, int macro)
+{
+    if (slot < 0 || slot >= kSlots || macro < 0 || macro >= ot::audio::kSynthSeqMacros)
+        return 0;
+    return gSlot[slot].macro[macro];
+}
+
+float otSynthParam(int slot, int index)
+{
+    if (slot < 0 || slot >= kSlots)
+        return 0.0f;
+    return ot::audio::synthParamGet(gSlot[slot].patch, index);
+}
+
+void otSynthSetParam(int slot, int index, float value)
+{
+    if (slot < 0 || slot >= kSlots)
+        return;
+    DISABLE_AUDIO_INTERRUPTS();
+    if (ot::audio::synthParamSet(gSlot[slot].patch, index, value))
+        gSlot[slot].serial++;
+    ENABLE_AUDIO_INTERRUPTS();
+}
+
+void otSynthRelease(int slot)
+{
+    if (slot < 0 || slot >= kSlots || !gSlot[slot].engine)
+        return;
+    DISABLE_AUDIO_INTERRUPTS();
+    ot::audio::SynthParams params;
+    fillParams(slot, 1.0f, params);
+    for (int i = 0; i < kVoices; i++)
+    {
+        Voice& voice = gVoice[i];
+        if (!voice.alive || voice.eng.slot != uint8_t(slot) || !voice.eng.gate)
+            continue;
+        gSlot[slot].engine->noteOff(voice.eng, params);
+        voice.eng.gate = false;
+    }
+    ENABLE_AUDIO_INTERRUPTS();
+}
+
+void otSynthAudition(int slot, int velocityMidi)
+{
+    if (slot < 0 || slot >= kSlots)
+        return;
+    otSynthRelease(slot);
+    if (velocityMidi < 1)
+        velocityMidi = 1;
+    if (velocityMidi > 127)
+        velocityMidi = 127;
+    otSynthNoteOn(slot, 60, velocityMidi);
+}
+
+void otSynthHold(int slot)
+{
+    if (slot < 0 || slot >= kSlots)
+        return;
+    gHoldPatch = gSlot[slot].patch;
+    for (int k = 0; k < ot::audio::kSynthSeqMacros; k++)
+        gHoldMacro[k] = gSlot[slot].macro[k];
+    gHoldSlot = slot;
+}
+
+void otSynthRecall()
+{
+    if (gHoldSlot < 0 || gHoldSlot >= kSlots)
+        return;
+    const int slot = gHoldSlot;
+    DISABLE_AUDIO_INTERRUPTS();
+    otSynthRelease(slot);
+    gSlot[slot].patch = gHoldPatch;
+    bindSlot(slot);
+    for (int k = 0; k < ot::audio::kSynthSeqMacros; k++)
+        gSlot[slot].macro[k] = gHoldMacro[k];
+    gSlot[slot].serial++;
+    ENABLE_AUDIO_INTERRUPTS();
+    gHoldSlot = -1;
 }
 
 #endif

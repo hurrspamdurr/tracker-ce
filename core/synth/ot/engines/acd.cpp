@@ -1,4 +1,4 @@
-#ifndef PLATFORM_IMX
+#if !defined(PLATFORM_IMX) && !defined(OT_NO_ACD)
 // ACD synth engine (see acd.h) [OT clean-room DSP].
 //
 // Signal path per voice and block (all passes over one 128-frame buffer):
