@@ -261,6 +261,15 @@ void otSynthLoadBeside(const char* projectFilePath)
         if (sidePath(path, sizeof(path), projectFilePath, slot))
             loaded = loadPatchPath(slot, path);
         if (!loaded)
+        {
+            char systemPath[64];
+            std::snprintf(systemPath,
+                          sizeof(systemPath),
+                          "System/Synths/%s",
+                          kFallback[slot]);
+            loaded = loadPatchPath(slot, systemPath);
+        }
+        if (!loaded)
             loadPatchPath(slot, kFallback[slot]);
     }
 }
@@ -643,12 +652,20 @@ bool otSynthSaveNamed(int slot, const char* name)
     FileSystem* fs = fileSystem();
     if (!fs)
         return false;
-    fs->mkdir(0, "Patches");
-    char dir[40];
-    std::snprintf(dir, sizeof(dir), "Patches/%s", engine);
+    char dir[48];
+    if (fs->exists("System/Synths/Patches"))
+    {
+        fs->mkdir(0, "System/Synths/Patches");
+        std::snprintf(dir, sizeof(dir), "System/Synths/Patches/%s", engine);
+    }
+    else
+    {
+        fs->mkdir(0, "Patches");
+        std::snprintf(dir, sizeof(dir), "Patches/%s", engine);
+    }
     fs->mkdir(0, dir);
-    char path[64];
-    std::snprintf(path, sizeof(path), "Patches/%s/%s.patch", engine, name);
+    char path[80];
+    std::snprintf(path, sizeof(path), "%s/%s.patch", dir, name);
     if (!saveEncoded(slot, path))
         return false;
     return otSynthSaveSlot(slot);

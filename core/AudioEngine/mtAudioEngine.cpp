@@ -11,6 +11,7 @@
 #include "mtMidi.h"
 #ifndef PLATFORM_IMX
 #include "otSynth.h"
+#include "nesHost.h"
 #endif
 #include "mtMasterEnhancer.h"
 #include "mtStructs.h"
@@ -319,12 +320,12 @@ void audioEngine::updateSdStream()
 
 AUDIO_CORE_RAM void audioEngine::updateAudioBuffers(void* left, void* right, int length)
 {
-    (void)length;
     output.getUsbStream()->syncActive();
     output.getStream()->setOutBuffers(left, right);
     AudioStream::update_all();
 #ifndef PLATFORM_IMX
     otSynthRender(static_cast<int16_t*>(left), static_cast<int16_t*>(right));
+    nesHostMix(static_cast<int16_t*>(left), static_cast<int16_t*>(right), length);
 #endif
 }
 

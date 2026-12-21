@@ -46,6 +46,7 @@ char gRows[40][40];
 char* gRowPtr[40];
 int gRowCount = 0;
 char gSavedName[3][17];
+char gPatchDir[48];
 
 int slotNow()
 {
@@ -100,10 +101,12 @@ void scanFiles()
     const char* engine = ot::patchEngineName(otSynthEngineId(gSlot));
     if (!engine)
         return;
-    char dir[40];
-    std::snprintf(dir, sizeof(dir), "Patches/%s", engine);
-    if (!fs->exists(dir))
+    std::snprintf(gPatchDir, sizeof(gPatchDir), "System/Synths/Patches/%s", engine);
+    if (!fs->exists(gPatchDir))
+        std::snprintf(gPatchDir, sizeof(gPatchDir), "Patches/%s", engine);
+    if (!fs->exists(gPatchDir))
         return;
+    const char* dir = gPatchDir;
     int count = kMaxFiles;
     fs->listDirContents(
       dir,
@@ -167,9 +170,8 @@ void applyBrowseRow()
     }
     else if (gSel - 2 < gFileCount)
     {
-        const char* engine = ot::patchEngineName(otSynthEngineId(gSlot));
         char path[72];
-        std::snprintf(path, sizeof(path), "Patches/%s/%s", engine ? engine : "WTFM", gFiles[gSel - 2]);
+        std::snprintf(path, sizeof(path), "%s/%s", gPatchDir, gFiles[gSel - 2]);
         if (otSynthLoadFile(gSlot, path))
         {
             char bare[17];

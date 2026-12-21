@@ -8,6 +8,7 @@
 #include "midiCcExt.h"
 #ifndef PLATFORM_IMX
 #include "otSynth.h"
+#include "games/gamesModule.h"
 #endif
 #include "mtAudioEngine.h"
 #include "mtAudioExport.h"
@@ -177,7 +178,10 @@ void TrackerImpl::update()
     }
 
     engine.updateSdStream();
-    display.update();
+#ifndef PLATFORM_IMX
+    if (!gamesOwnsDisplay())
+#endif
+        display.update();
     engine.updateSdStream();
     padsBacklight.update();
     exporter.update();

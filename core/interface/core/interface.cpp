@@ -12,6 +12,7 @@
 
 #include "fileBrowser/GlobalFileBrowser.h"
 #include "fileManager/FileManagerModule.h"
+#include "games/gamesModule.h"
 #include "infoViewer/infoViewer.h"
 #include "instrumentEditor/instrumentEditor.h"
 #include "masterParams/masterParams.h"
@@ -57,7 +58,11 @@ extern uint8_t isAudioOutMuted();
 //=======================================================================
 //=======================================================================
 
+#ifdef PLATFORM_IMX
 const uint8_t Interface::modulesCount = 14;
+#else
+const uint8_t Interface::modulesCount = 15;
+#endif
 const hModule Interface::modules[modulesCount] = {
     &projectEditor,    // 0
     &sampleImporter,   // 1
@@ -73,9 +78,16 @@ const hModule Interface::modules[modulesCount] = {
     &globalFileBrowser, // 11
     &masterParams,      // 12
     &fileManagerModule, // 13
+#ifndef PLATFORM_IMX
+    &gamesModule,       // 14
+#endif
 };
 
+#ifdef PLATFORM_IMX
 const uint8_t Interface::modulesButtonsCount = 11;
+#else
+const uint8_t Interface::modulesButtonsCount = 12;
+#endif
 const uint32_t Interface::modulesButtons[modulesButtonsCount][3] = {
     { interfaceButtonPerformance, 9, 0 },
     { interfaceButtonMaster, 12, 0 },
@@ -88,6 +100,9 @@ const uint32_t Interface::modulesButtons[modulesButtonsCount][3] = {
     { interfaceButtonSampleLoad, 1, 0 },
     { interfaceButtonSong, 4, 0 },
     { interfaceButtonConfig, 7, 0 },
+#ifndef PLATFORM_IMX
+    { interfaceButtonGame, 14, 0 },
+#endif
 };
 
 //=======================================================================
