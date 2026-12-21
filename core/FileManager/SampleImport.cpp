@@ -6,6 +6,7 @@
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
 #include "mtAudioEngine.h"
+#include "util_string.h"
 
 #include "log.h"
 
@@ -16,6 +17,27 @@ constexpr uint32_t lofiSampleRate = targetSampleRate / 2;
 
 __NOINIT(EXTERNAL_RAM)
 static FileManagerOperation::SampleLoadData sampleImportDataBuff[48];
+__NOINIT(EXTERNAL_RAM) static char s_singleImportPath[PATCH_SIZE];
+__NOINIT(EXTERNAL_RAM) static char s_singleImportName[kMaxFileNameLen + 1];
+static char* s_singleImportNamePtr = s_singleImportName;
+
+// The slots of an import are given their place in sample memory, and the instruments behind
+// them are moved to make room, before the first file is loaded. A slot that then gets no sample
+// is emptied here and the gap is closed, as after a delete. Left open, the gap would not be
+// counted as used memory and a later import could be placed past the end of sample memory.
+static void releaseSlotsWithoutSample(int firstSlot, int lastSlot)
+{
+    for (int slot = firstSlot; slot <= lastSlot; slot++)
+    {
+        uint32_t sampleSize = newFileManager.getSampleMemorySize(slot, slot);
+
+        newFileManager.completeLoadedInstrumentStruct(slot, false);
+        engine.clearBlockedInstrument(slot);
+
+        newFileManager.moveSampleMemory(newFileManager.calcFirstSlotToMoveInMemory(slot + 1),
+                                        -(int32_t)sampleSize);
+    }
+}
 
 void SampleImport::update() // fmImportSamplesToWorkspace
 {
@@ -27,9 +49,7 @@ void SampleImport::update() // fmImportSamplesToWorkspace
         {
             importSamplesToWorkspaceInit();
             memset(sampleImportDataBuff, 0, sizeof(sampleImportDataBuff));
-            loadImportingSamplesData(sampleImportDataBuff,
-                                     newFileManager.getExplorerPath(),
-                                     newFileManager.getExplorerList());
+            loadImportingSamplesData(sampleImportDataBuff, importSourcePath, importSourceList);
             nextStep = SampleImportStep::moveMemory;
             break;
         }
@@ -89,6 +109,12 @@ void SampleImport::update() // fmImportSamplesToWorkspace
                 }
                 memoryToImportDone += fileTransfer.getBytesComplited();
                 fileTransfer.clearBytesComplited();
+            }
+            else if (newFileManager.getCurrentOperation() != fmImportSamplesToWorkspace)
+            {
+                // the save failed and ended the import; this sample is loaded, the rest is not
+                engine.clearBlockedInstrument(currentInstrument);
+                releaseSlotsWithoutSample(currentInstrument + 1, importEndSlot);
             }
             break;
         }
@@ -194,8 +220,10 @@ void SampleImport::importSamplesToWorkspaceFinish()
 
 //=================================================================================================
 //=================================================================================================
-bool SampleImport::importSamplesToProject(uint8_t fileFrom,
-                                          uint8_t fileTo,
+bool SampleImport::importSamplesToProject(const char* sourceDirPath,
+                                          char* const* sourceFileList,
+                                          uint16_t fileFrom,
+                                          uint16_t fileTo,
                                           uint8_t instrumentSlot,
                                           uint16_t dataFrom,
                                           uint16_t dataTo,
@@ -207,10 +235,23 @@ bool SampleImport::importSamplesToProject(uint8_t fileFrom,
         return false;
     if (newFileManager.getCurrentOperation() != fmNoOperation)
         return false;
+    if (sourceDirPath == nullptr || sourceFileList == nullptr)
+        return false;
     if (dataFrom >= dataTo || dataFrom > std::numeric_limits<uint16_t>::max() ||
         dataTo > std::numeric_limits<uint16_t>::max())
         return false;
+    if (instrumentSlot >= kSampleInstrumentsCount)
+        return false;
 
+    // the files that have no instrument slot left are not imported
+    const int slotsAfterFirst = kSampleInstrumentsCount - 1 - instrumentSlot;
+    if (fileTo - fileFrom > slotsAfterFirst)
+    {
+        fileTo = fileFrom + slotsAfterFirst;
+    }
+
+    importSourcePath = sourceDirPath;
+    importSourceList = sourceFileList;
     sampleChannelMode = sampleMode;
     importLoadMode = loadMode;
     importCurrentFileIdx = fileFrom;
@@ -237,6 +278,8 @@ bool SampleImport::importSamplesToProject(uint8_t fileFrom,
     return true;
 }
 
+static bool importedSampleFits(int slot, int lastSlot, uint16_t channelCount, uint32_t framesInRam);
+
 // importowanie dowolnego wavaprzez podanie jego sciezki na dowolny slot instrumentu
 bool SampleImport::importSampleToProject(char* filePath,
                                          char* fileName,
@@ -249,8 +292,8 @@ bool SampleImport::importSampleToProject(char* filePath,
         return false;
 
     // sprawdz czy plik istnieje
-    char test_path[255];
-    sprintf(test_path, "%s/%s.wav", filePath, fileName);
+    char test_path[PATCH_SIZE];
+    snprintf(test_path, sizeof(test_path), "%s/%s.wav", filePath, fileName);
     if (!fileSystem->exists(test_path))
         return false;
 
@@ -259,26 +302,43 @@ bool SampleImport::importSampleToProject(char* filePath,
         return false;
     }
 
-    // explorerCurrentPath, explorerList[importCurrentFile]
-    // kozrysta z listy plikow explorera
-    // ustawia plik do importu na 0 miejscu tablicy explorerList[]
-    // i uruchamia import jak w sample laderze
-    if (newFileManager.getExplorerList()[0] != nullptr)
+    strWavFileHeader sampleHead{};
+    uint32_t fileWaveDataSize = newFileManager.getWaveSizeAndHederIfValid(test_path, sampleHead);
+    if (fileWaveDataSize == 0 || sampleHead.bitsPerSample < 8 || sampleHead.numChannels == 0 ||
+        sampleHead.sampleRate == 0)
     {
-        delete newFileManager.getExplorerList()[0];
-        newFileManager.getExplorerList()[0] = nullptr;
+        return false;
     }
 
-    uint16_t len = strlen(fileName) + 5; // + .wav + \0
-    newFileManager.getExplorerList()[0] = new char[len];
-    strcpy(newFileManager.getExplorerList()[0], fileName);
-    strcat(newFileManager.getExplorerList()[0], ".wav");
+    uint32_t sourceAllChannelBytesPerSample =
+      (sampleHead.bitsPerSample / 8) * sampleHead.numChannels;
+    if (sourceAllChannelBytesPerSample == 0)
+    {
+        return false;
+    }
 
-    // wymagane tez ustawienie aktualnego path explorera
-    // na lokalizajce wczytywanego pliku
-    strcpy(newFileManager.getExplorerPath(), filePath);
+    uint32_t sourceSizeBytes = (fileWaveDataSize <= sampleHead.subchunk2Size)
+                                 ? fileWaveDataSize
+                                 : sampleHead.subchunk2Size;
+    uint32_t sourceTotalFrames = sourceSizeBytes / sourceAllChannelBytesPerSample;
+    uint64_t framesInRam = ((uint64_t)sourceTotalFrames * targetSampleRate) / sampleHead.sampleRate;
+    if (framesInRam == 0 || framesInRam > EDIT_BUFF_SIZE / 2)
+    {
+        return false;
+    }
 
-    // liczy sie tlyko 0 index w tablicy
+    uint16_t destChannels =
+      ((sampleMode == FileManagerOperation::kLeftAndRight) && (sampleHead.numChannels > 1)) ? 2 : 1;
+    if (!importedSampleFits(instrumentSlot, instrumentSlot, destChannels, (uint32_t)framesInRam))
+    {
+        return false;
+    }
+
+    snprintf(s_singleImportName, sizeof(s_singleImportName), "%s.wav", fileName);
+    polystrncpy(s_singleImportPath, filePath, sizeof(s_singleImportPath));
+    importSourcePath = s_singleImportPath;
+    importSourceList = &s_singleImportNamePtr;
+
     importCurrentFileIdx = 0;
 
     // default parametry importu
@@ -295,9 +355,6 @@ bool SampleImport::importSampleToProject(char* filePath,
     importStartSlot = instrumentSlot;
     importEndSlot = instrumentSlot;
 
-    // reset browsera przy nastepnym uzywaniu
-    newFileManager.resetBrowse();
-
     newFileManager.setStatus(fmImportingSamplesToWorkspace);
     operationStep = SampleImportStep::initStep;
     newFileManager.setCurrentOperation(fmImportSamplesToWorkspace);
@@ -306,9 +363,25 @@ bool SampleImport::importSampleToProject(char* filePath,
 
 //=================================================================================================
 //=================================================================================================
+// The estimate that lets an import start can be too low, so the room is checked again where
+// each file is given its place in sample memory. The files of one import are placed one behind
+// the other, and the instruments behind the imported slots move up by the same amount: a file
+// has to fit between the instruments in front of it and those that follow the imported slots.
+static bool importedSampleFits(int slot, int lastSlot, uint16_t channelCount, uint32_t framesInRam)
+{
+    uint64_t usedBytes = newFileManager.getSampleMemorySize(0, slot - 1);
+    usedBytes += newFileManager.getSampleMemorySize(lastSlot + 1, kSampleInstrumentsCount - 1);
+
+    uint64_t sampleBytes = (uint64_t)framesInRam * channelCount * sizeof(int16_t);
+
+    return usedBytes + sampleBytes <= mtProject.max_memory;
+}
+
+//=================================================================================================
+//=================================================================================================
 void SampleImport::loadImportingSamplesData(FileManagerOperation::SampleLoadData* sampleImportData,
-                                            char* sourceFilePath,
-                                            char** sourceFileNameList)
+                                            const char* sourceFilePath,
+                                            char* const* sourceFileNameList)
 {
     char srcSamplePath[PATCH_SIZE];
     strWavFileHeader sampleHead;
@@ -404,6 +477,20 @@ void SampleImport::loadImportingSamplesData(FileManagerOperation::SampleLoadData
                     mtProject.instrument[instrIdx].setStreamPreferred(
                       sampleImportData[instrIdx].shouldStream);
 
+                    bool onlyPreCache =
+                      sampleImportData[instrIdx].shouldStream && totalBytes > availableForStaging;
+                    if (!importedSampleFits(
+                          instrIdx,
+                          importEndSlot,
+                          isStereo ? 2 : 1,
+                          onlyPreCache ? std::min<uint32_t>(fullFrames, kStreamPreCacheFrames)
+                                       : fullFrames))
+                    {
+                        // Left empty, like a file that cannot be read.
+                        newFileManager.completeLoadedInstrumentStruct(instrIdx, false);
+                        continue;
+                    }
+
                     if (sampleImportData[instrIdx].shouldStream && totalBytes > availableForStaging)
                     {
                         uint32_t preCache = std::min<uint32_t>(fullFrames, kStreamPreCacheFrames);
@@ -492,6 +579,20 @@ void SampleImport::loadImportingSamplesData(FileManagerOperation::SampleLoadData
                                      totalBytes >= kStreamThresholdBytes));
                     mtProject.instrument[instrIdx].setStreamPreferred(
                       sampleImportData[instrIdx].shouldStream);
+
+                    bool onlyPreCache =
+                      sampleImportData[instrIdx].shouldStream && totalBytes > availableForStaging;
+                    if (!importedSampleFits(
+                          instrIdx,
+                          importEndSlot,
+                          sampleImportData[instrIdx].destChannelCount,
+                          onlyPreCache ? std::min<uint32_t>(fullFrames, kStreamPreCacheFrames)
+                                       : fullFrames))
+                    {
+                        // Left empty, like a file that cannot be read.
+                        newFileManager.completeLoadedInstrumentStruct(instrIdx, false);
+                        continue;
+                    }
 
                     if (sampleImportData[instrIdx].shouldStream && totalBytes > availableForStaging)
                     {
@@ -655,12 +756,18 @@ bool SampleImport::loadSampleDataToMemeory(int idx,
     }
     else if (loadStatus == fileTransferFileNoExist || loadStatus == fileTransferFileNoValid)
     {
-        newFileManager.completeLoadedInstrumentStruct(idx, false);
+        releaseSlotsWithoutSample(idx, idx);
+
+        // closing the gap released the slots behind this one, which are still to be loaded
+        for (int slot = idx + 1; slot <= importEndSlot; slot++)
+        {
+            engine.setBlockedInstrument(slot);
+        }
         return true;
     }
     else if (loadStatus >= fileTransferError)
     {
-        newFileManager.completeLoadedInstrumentStruct(idx, false);
+        releaseSlotsWithoutSample(idx, importEndSlot);
         stopOperationWithError(fmImportSamplesError);
     }
 

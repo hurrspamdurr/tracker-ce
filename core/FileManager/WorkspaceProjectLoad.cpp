@@ -4,6 +4,9 @@
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
 #include "midiCcExt.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
@@ -168,6 +171,13 @@ void WorkspaceProjectLoad::loadProjectFromWorkspaceFinish()
     newFileManager.getPatternsMetadata()->loadPatternsMetadata();
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
+    // updateToSettings() hands the voice count from the project file to the synth as it is,
+    // and loadProjectValues() below validates the synth settings only after that.
+    for (int part = 0; part < kSynthParts; part++)
+    {
+        newFileManager.getSynth()->validateSynthPartSettings(part,
+                                                             mtProject.values.synthPart[part]);
+    }
     newFileManager.getSynth()->updateToSettings(mtProject.values, true);
     for (int part = 0; part < kSynthParts; part++)
     {
@@ -239,6 +249,9 @@ void WorkspaceProjectLoad::loadProjectFileFromWorkspace()
         else
         {
             loadMidiCcExtBeside(cProjectFileNameInWorkspace);
+#ifndef PLATFORM_IMX
+            otSynthLoadBeside(cProjectFileNameInWorkspace);
+#endif
             if (newFileManager.getCurrentProjectName()[0] == 0)
             {
                 strcpy(newFileManager.getCurrentProjectName(),

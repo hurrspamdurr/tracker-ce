@@ -17,19 +17,25 @@ OUT_DIR       := $(ROOT_DIR)/build
 
 include $(ROOT_DIR)/version.mk
 
-ORIGINAL_POSTFIX ?= $(EDITION_NAME)_$(ORIGINAL_VER_MAJOR).$(ORIGINAL_VER_MINOR).$(ORIGINAL_VER_PATCH)
-PLUS_POSTFIX     ?= $(EDITION_NAME)_$(PLUS_VER_MAJOR).$(PLUS_VER_MINOR).$(PLUS_VER_PATCH)
-MINI_POSTFIX     ?= $(EDITION_NAME)_$(MINI_VER_MAJOR).$(MINI_VER_MINOR).$(MINI_VER_PATCH)
+ORIGINAL_POSTFIX ?= $(EDITION_NAME)_$(ORIGINAL_VER_MAJOR).$(ORIGINAL_VER_MINOR).$(ORIGINAL_VER_PATCH)$(ORIGINAL_BETA_SUFFIX)
+PLUS_POSTFIX     ?= $(EDITION_NAME)_$(PLUS_VER_MAJOR).$(PLUS_VER_MINOR).$(PLUS_VER_PATCH)$(PLUS_BETA_SUFFIX)
+MINI_POSTFIX     ?= $(EDITION_NAME)_$(MINI_VER_MAJOR).$(MINI_VER_MINOR).$(MINI_VER_PATCH)$(MINI_BETA_SUFFIX)
 
 .DEFAULT_GOAL := all
 
-.PHONY: all original plus mini ptfx clean version bump-patch bump-minor
+.PHONY: all original plus mini ptfx psyn clean version bump-patch bump-minor
 
-all: original plus mini
+all: original plus mini psyn
+
+psyn:
+	$(MAKE) -C "$(ROOT_DIR)/synth-plugin-sdk" all TOOLCHAIN="$(TOOLCHAIN)"
+	@mkdir -p "$(OUT_DIR)/System/Synths"
+	@cp "$(SYNTH_DIR)"/prebuilt/*.psyn "$(OUT_DIR)/System/Synths/"
+	@cp "$(ROOT_DIR)"/synth-plugin-sdk/build/*.psyn "$(OUT_DIR)/System/Synths/"
 
 original:
 	@echo "=================================================================="
-	@echo " Building Original Tracker (MK66) - $(EDITION_NAME) $(ORIGINAL_VER_MAJOR).$(ORIGINAL_VER_MINOR).$(ORIGINAL_VER_PATCH) ($(BUILD_TAG))"
+	@echo " Building Original Tracker (MK66) - $(EDITION_NAME) $(ORIGINAL_VER_MAJOR).$(ORIGINAL_VER_MINOR).$(ORIGINAL_VER_PATCH)$(ORIGINAL_BETA_SUFFIX) ($(BUILD_TAG))"
 	@echo "=================================================================="
 	@rm -f "$(MK66_DIR)/build/obj/source/PlatformImpl.o"
 	$(MAKE) -C "$(CORE_DIR)" -j$(NPROC) build \
@@ -49,9 +55,14 @@ original:
 
 plus:
 	@echo "=================================================================="
-	@echo " Building Tracker+ (IMX) - $(EDITION_NAME) $(PLUS_VER_MAJOR).$(PLUS_VER_MINOR).$(PLUS_VER_PATCH) ($(BUILD_TAG))"
+	@echo " Building Tracker+ (IMX) - $(EDITION_NAME) $(PLUS_VER_MAJOR).$(PLUS_VER_MINOR).$(PLUS_VER_PATCH)$(PLUS_BETA_SUFFIX) ($(BUILD_TAG))"
 	@echo "=================================================================="
 	@rm -f "$(IMX_DIR)/build-PLUS/obj/source/PlatformImpl.o"
+	$(MAKE) -C "$(SYNTH_DIR)" -j$(NPROC) build \
+		TOOLCHAIN="$(TOOLCHAIN)" \
+		PLATFORM=IMX PRODUCT=TrackerPlus \
+		POLYUTIL_DIR="$(UTIL_DIR)" \
+		POLYDSP_DIR="$(SYNTH_DIR)"
 	$(MAKE) -C "$(CORE_DIR)" -j$(NPROC) build \
 		TOOLCHAIN="$(TOOLCHAIN)" \
 		PLATFORM=IMX PRODUCT=PLUS \
@@ -71,9 +82,14 @@ plus:
 
 mini:
 	@echo "=================================================================="
-	@echo " Building Tracker Mini (IMX) - $(EDITION_NAME) $(MINI_VER_MAJOR).$(MINI_VER_MINOR).$(MINI_VER_PATCH) ($(BUILD_TAG))"
+	@echo " Building Tracker Mini (IMX) - $(EDITION_NAME) $(MINI_VER_MAJOR).$(MINI_VER_MINOR).$(MINI_VER_PATCH)$(MINI_BETA_SUFFIX) ($(BUILD_TAG))"
 	@echo "=================================================================="
 	@rm -f "$(IMX_DIR)/build-MINI/obj/source/PlatformImpl.o"
+	$(MAKE) -C "$(SYNTH_DIR)" -j$(NPROC) build \
+		TOOLCHAIN="$(TOOLCHAIN)" \
+		PLATFORM=IMX PRODUCT=TrackerPlus \
+		POLYUTIL_DIR="$(UTIL_DIR)" \
+		POLYDSP_DIR="$(SYNTH_DIR)"
 	$(MAKE) -C "$(CORE_DIR)" -j$(NPROC) build \
 		TOOLCHAIN="$(TOOLCHAIN)" \
 		PLATFORM=IMX PRODUCT=MINI \
@@ -92,26 +108,28 @@ mini:
 	@echo "-> Output: $(OUT_DIR)/TrackerMini_$(MINI_POSTFIX).ptf"
 
 ptfx:
-	@mkdir -p "$(ROOT_DIR)/editor-fx-sdk/build/Effects"
+	@mkdir -p "$(ROOT_DIR)/editor-fx-sdk/build/System/Effects"
 	@for src in "$(ROOT_DIR)"/editor-fx-sdk/effects/*.c; do \
 		base=$$(basename "$$src" .c); \
-		python3 "$(ROOT_DIR)/editor-fx-sdk/ptfx_builder.py" "$$src" -o "$(ROOT_DIR)/editor-fx-sdk/build/Effects/$$base.ptfx" --toolchain "$(TOOLCHAIN)"; \
+		python3 "$(ROOT_DIR)/editor-fx-sdk/ptfx_builder.py" "$$src" -o "$(ROOT_DIR)/editor-fx-sdk/build/System/Effects/$$base.ptfx" --toolchain "$(TOOLCHAIN)"; \
 	done
 
 clean:
+	$(MAKE) -C "$(SYNTH_DIR)" clean PLATFORM=IMX PRODUCT=TrackerPlus
 	$(MAKE) -C "$(CORE_DIR)" clean PLATFORM=MK66 PRODUCT=ORIGINAL
 	$(MAKE) -C "$(CORE_DIR)" clean PLATFORM=IMX PRODUCT=PLUS
 	$(MAKE) -C "$(CORE_DIR)" clean PLATFORM=IMX PRODUCT=MINI
 	$(MAKE) -C "$(MK66_DIR)" clean PRODUCT=ORIGINAL
 	$(MAKE) -C "$(IMX_DIR)" clean PRODUCT=PLUS
 	$(MAKE) -C "$(IMX_DIR)" clean PRODUCT=MINI
+	$(MAKE) -C "$(ROOT_DIR)/synth-plugin-sdk" clean
 	rm -rf "$(OUT_DIR)" "$(ROOT_DIR)/editor-fx-sdk/build"
 
 version:
 	@echo "Edition      : $(EDITION_NAME) (Build $(BUILD_TAG))"
-	@echo "Original (MK66): $(EDITION_NAME) $(ORIGINAL_VER_MAJOR).$(ORIGINAL_VER_MINOR).$(ORIGINAL_VER_PATCH) -> PolyendTracker_$(ORIGINAL_POSTFIX).ptf"
-	@echo "Tracker+ (IMX) : $(EDITION_NAME) $(PLUS_VER_MAJOR).$(PLUS_VER_MINOR).$(PLUS_VER_PATCH) -> TrackerPlus_$(PLUS_POSTFIX).ptf"
-	@echo "Mini     (IMX) : $(EDITION_NAME) $(MINI_VER_MAJOR).$(MINI_VER_MINOR).$(MINI_VER_PATCH) -> TrackerMini_$(MINI_POSTFIX).ptf"
+	@echo "Original (MK66): $(EDITION_NAME) $(ORIGINAL_VER_MAJOR).$(ORIGINAL_VER_MINOR).$(ORIGINAL_VER_PATCH)$(ORIGINAL_BETA_SUFFIX) -> PolyendTracker_$(ORIGINAL_POSTFIX).ptf"
+	@echo "Tracker+ (IMX) : $(EDITION_NAME) $(PLUS_VER_MAJOR).$(PLUS_VER_MINOR).$(PLUS_VER_PATCH)$(PLUS_BETA_SUFFIX) -> TrackerPlus_$(PLUS_POSTFIX).ptf"
+	@echo "Mini     (IMX) : $(EDITION_NAME) $(MINI_VER_MAJOR).$(MINI_VER_MINOR).$(MINI_VER_PATCH)$(MINI_BETA_SUFFIX) -> TrackerMini_$(MINI_POSTFIX).ptf"
 
 TARGET ?= all
 

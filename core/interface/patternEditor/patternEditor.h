@@ -59,6 +59,7 @@ class cPatternEditor : public ModuleBase
 
     void refreshPatternFromOutsideModule();
     void refreshPattern();
+    void onMaxTracksChanged(uint8_t maxTracks);
     void readPatternState();
     void setPlayheadRangeFromSelection();
 
@@ -367,6 +368,8 @@ class cPatternEditor : public ModuleBase
     void showTitleBarPattern();
     void showActualParamOnBar(bool forceShow = false);
     void hideActualParamOnBar();
+    void showPadStepStatus(const char* text);
+    void clearPadStepStatus();
 
     uint8_t lastTitleBarParamValue = 0xFF;
     uint8_t lastTitleBarFx = 0xFF;

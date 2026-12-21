@@ -6,6 +6,10 @@
 #include "elapsedMillis.h"
 #include "fileManager.h"
 #include "midiCcExt.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#include "games/gamesModule.h"
+#endif
 #include "mtAudioEngine.h"
 #include "mtAudioExport.h"
 #include "mtConfig.h"
@@ -100,6 +104,9 @@ void TrackerImpl::init(Platform* platform)
 
     // External RAM is up: initHardware() has already clocked the SDRAM.
     resetMidiCcExt();
+#ifndef PLATFORM_IMX
+    otSynthReset();
+#endif
 
     initWavetableEnvelopes();
 
@@ -108,9 +115,7 @@ void TrackerImpl::init(Platform* platform)
     elapsedMillis::init(timer);
     elapsedMicrosAudio::init(timer);
     elapsedMillisAudio::init(timer);
-#ifdef PLATFORM_IMX
     AudioStream::setUsbAudio(platform->getUsbAudio());
-#endif
 
     midiInit(platform->getUartMidi(), platform->getUsbMidi());
 
@@ -132,6 +137,11 @@ void TrackerImpl::init(Platform* platform)
     newFileManager.setCrcCalculator(platform->getCrcCalculator());
 
     initConfig(platform);
+    if (mtConfig.common.usbAudioMode != 0)
+    {
+        extern void usbAudioChange();
+        usbAudioChange();
+    }
     // UI init at the end
 #ifdef FEATURE_SYNTH
     mtInterface.begin(platform, &synth);
@@ -139,10 +149,7 @@ void TrackerImpl::init(Platform* platform)
     mtInterface.begin(platform, nullptr);
 #endif
 
-    bool stereoSampleMode = false;
-#ifdef PLATFORM_IMX
-    stereoSampleMode = true;
-#endif
+    bool stereoSampleMode = true;
 
 #ifdef FEATURE_SYNTH
     newFileManager.init(platform->getFileSystem(), &synth, stereoSampleMode);
@@ -171,7 +178,10 @@ void TrackerImpl::update()
     }
 
     engine.updateSdStream();
-    display.update();
+#ifndef PLATFORM_IMX
+    if (!gamesOwnsDisplay())
+#endif
+        display.update();
     engine.updateSdStream();
     padsBacklight.update();
     exporter.update();

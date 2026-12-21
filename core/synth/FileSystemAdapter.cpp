@@ -1,6 +1,7 @@
 // NOLINTBEGIN
 #ifdef FEATURE_SYNTH
 #include "FileSystemAdapter.h"
+#include "SdPaths.h"
 #include "config.h"
 
 #include "cr_section_macros.h"
@@ -41,10 +42,19 @@ std::vector<std::string_view> FileSystemAdapter::listFiles(
 
     memset(listDataName, 0, kMaxFilesListLength);
 
+    auto wrappedMatcher = [&matcher](const ::std::string& name)
+    {
+        if (name.empty() || name[0] == '.')
+        {
+            return false;
+        }
+        return matcher ? matcher(name) : true;
+    };
+
     fileCount = kMaxFilesListLength;
     platformFileSystem->listDirContents((pathPrefix + path).c_str(),
                                         ::FileSystem::DirContentType::kFiles,
-                                        matcher,
+                                        wrappedMatcher,
                                         fileNamesBuffer,
                                         kMaxFilesListLength * (kMaxFileNameLen + 1),
                                         kMaxFileNameLen,
@@ -64,11 +74,23 @@ std::optional<polysynth::FileSystem::FileHandle> FileSystemAdapter::open(
   const std::string& path,
   polysynth::FileSystem::OpenOptions options)
 {
-    auto [result, file] = platformFileSystem->openFile(
-      (pathPrefix + path).c_str(),
+    const auto mode =
       (static_cast<int>(options) & static_cast<int>(FileSystem::OpenOptions::kWrite)) != 0
         ? ::FileSystem::FileOpenMode::kWriteCreateNew
-        : ::FileSystem::FileOpenMode::kRead);
+        : ::FileSystem::FileOpenMode::kRead;
+    if (!path.empty() && path[0] == '/')
+    {
+        auto [absResult, absFile] = platformFileSystem->openFile(path.c_str(), mode);
+        if (absResult)
+        {
+            return std::optional<polysynth::FileSystem::FileHandle>(absFile);
+        }
+    }
+    auto [result, file] = platformFileSystem->openFile((pathPrefix + path).c_str(), mode);
+    if (!result && mode == ::FileSystem::FileOpenMode::kRead)
+    {
+        std::tie(result, file) = platformFileSystem->openFile(("/" + path).c_str(), mode);
+    }
 
     return result ? std::optional<polysynth::FileSystem::FileHandle>(file) : std::nullopt;
 }
@@ -96,7 +118,8 @@ bool FileSystemAdapter::seek(FileHandle file, int offset)
 
 void FileSystemAdapter::createFolder(const std::string& path)
 {
-    platformFileSystem->mkdir(0, (pathPrefix + path).c_str());
+    std::string fullPath = pathPrefix + path;
+    SdPaths::ensureDir(platformFileSystem, fullPath);
 }
 #endif
 // NOLINTEND

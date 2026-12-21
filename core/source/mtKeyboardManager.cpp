@@ -38,9 +38,13 @@ void mtKeyboardManager::refreshColors()
 
 void mtKeyboardManager::activateKeyboard(int nameLengthLimit)
 {
-    if (nameLengthLimit > 0 && nameLengthLimit <= 32)
+    if (nameLengthLimit > 0 && nameLengthLimit < MAX_NAME_LENGTH)
     {
         setNameLengthLimit(nameLengthLimit);
+    }
+    else
+    {
+        setNameLengthLimit(32);
     }
 
     editPosition = strlen(name);
@@ -127,9 +131,9 @@ void mtKeyboardManager::onPadChange(uint8_t pad, uint8_t state)
                     leds->setLed(CAPS_LOCK_PAD_2, 0, 0);
                 }
             }
-            else if ((lastPressedPad >= SPACE_PAD_1) && (lastPressedPad <= SPACE_PAD_5)) // space
+            else if ((lastPressedPad >= SPACE_PAD_1) && (lastPressedPad <= SPACE_PAD_4)) // space
             {
-                for (uint8_t i = SPACE_PAD_1; i <= SPACE_PAD_5; i++)
+                for (uint8_t i = SPACE_PAD_1; i <= SPACE_PAD_4; i++)
                 {
                     leds->setLed(i, 0, 0);
                 }
@@ -154,9 +158,9 @@ void mtKeyboardManager::onPadChange(uint8_t pad, uint8_t state)
                 leds->setLed(CAPS_LOCK_PAD_1, 1, mtConfig.values.padsLightFront);
                 leds->setLed(CAPS_LOCK_PAD_2, 1, mtConfig.values.padsLightFront);
             }
-            else if (pad >= SPACE_PAD_1 && pad <= SPACE_PAD_5) // space
+            else if (pad >= SPACE_PAD_1 && pad <= SPACE_PAD_4) // space
             {
-                for (uint8_t i = SPACE_PAD_1; i <= SPACE_PAD_5; i++)
+                for (uint8_t i = SPACE_PAD_1; i <= SPACE_PAD_4; i++)
                 {
                     leds->setLed(i, 1, mtConfig.values.padsLightFront);
                 }
@@ -249,8 +253,12 @@ void mtKeyboardManager::confirmKey()
                 leds->setLed(CAPS_LOCK_PAD_2, 0, 0);
             }
         }
-        else if (lastPressedPad >= SPACE_PAD_1 && lastPressedPad <= SPACE_PAD_5) // space
+        else if (lastPressedPad >= SPACE_PAD_1 && lastPressedPad <= SPACE_PAD_4) // space
         {
+            for (uint8_t i = SPACE_PAD_1; i <= SPACE_PAD_4; i++)
+            {
+                leds->setLed(i, 0, 0);
+            }
         }
         else
         {
@@ -275,9 +283,9 @@ void mtKeyboardManager::confirmKey()
             leds->setLed(CAPS_LOCK_PAD_2, 1, mtConfig.values.padsLightFront);
         }
         else if (keyPositionToPads[keyboardPosition] >= SPACE_PAD_1 &&
-                 keyPositionToPads[keyboardPosition] <= SPACE_PAD_5) // space
+                 keyPositionToPads[keyboardPosition] <= SPACE_PAD_4) // space
         {
-            for (uint8_t i = SPACE_PAD_1; i <= SPACE_PAD_5; i++)
+            for (uint8_t i = SPACE_PAD_1; i <= SPACE_PAD_4; i++)
             {
                 leds->setLed(i, 1, mtConfig.values.padsLightFront);
             }
@@ -489,7 +497,7 @@ void mtKeyboardManager::showKeyboard()
     else
     {
         if (keyboardShiftFlag)
-            display.setControlValue(keyboardControl, keyboardPosition + 42);
+            display.setControlValue(keyboardControl, keyboardPosition + KEYBOARD_SIZE);
         else
             display.setControlValue(keyboardControl, keyboardPosition);
     }
@@ -510,9 +518,9 @@ void mtKeyboardManager::hideKeyboard()
         leds->setLed(CAPS_LOCK_PAD_1, 0, 0);
         leds->setLed(CAPS_LOCK_PAD_2, 0, 0);
     }
-    else if (lastPressedPad >= SPACE_PAD_1 && lastPressedPad <= SPACE_PAD_5)
+    else if (lastPressedPad >= SPACE_PAD_1 && lastPressedPad <= SPACE_PAD_4)
     {
-        for (uint8_t i = SPACE_PAD_1; i <= SPACE_PAD_5; i++)
+        for (uint8_t i = SPACE_PAD_1; i <= SPACE_PAD_4; i++)
         {
             leds->setLed(i, 0, 0);
         }

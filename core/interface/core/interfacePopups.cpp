@@ -11,6 +11,9 @@
 #ifdef GUI_HANDLE_SYNTH
 #include "Synth.h"
 #endif
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 
 #include "config.h"
 #include "patternEditor/patternEditor.h"
@@ -892,7 +895,7 @@ void InterfacePopups::changeStepPopupValue(int16_t value, InterfacePopups::Popup
 
 void InterfacePopups::refreshFxDescription()
 {
-    display.setControlValue(textBox, 10);
+    display.setControlValue(textBox, 3);
     display.setControlText(textBox, interfaceGlobals.fxDescPtr(selectedActualItem));
     // display.setControlShow(textBox);
     display.refreshControl(textBox);
@@ -948,6 +951,24 @@ void InterfacePopups::showActualInstrument()
     static char actualInstrName[SAMPLE_NAME_SIZE + 4];
 
     uint8_t i = mtProject.values.lastUsedInstrument;
+
+#ifndef PLATFORM_IMX
+    if (i >= SYNTH_INSTRUMENTS_START_IDX &&
+        i < SYNTH_INSTRUMENTS_START_IDX + kSynthInstrumentsCount)
+    {
+        snprintf(actualInstrName,
+                 sizeof(actualInstrName),
+                 "%d. %s",
+                 i + 1,
+                 otSynthSlotLabel(i - SYNTH_INSTRUMENTS_START_IDX));
+        display.setControlText(textLabel2, actualInstrName);
+        display.setControlColors(textLabel2, display.getTheme().stepPopupTitleLabelColor);
+        display.setControlStyle(textLabel2, controlStyleShow | controlStyleCenterY);
+        display.setControlPosition(textLabel2, 585, 0);
+        display.refreshControl(textLabel2);
+        return;
+    }
+#endif
 
     sprintf(actualInstrName, "%d.", i + 1);
 
@@ -1010,6 +1031,23 @@ int InterfacePopups::listInstruments(enumStepPopups mode)
           &interfaceGlobals.intrumentsNames[instrIdx][0];
         instrIdx++;
     }
+
+#ifndef PLATFORM_IMX
+    if (mode != stepPopupOnlyMidiInstr)
+    {
+        for (uint8_t i = 0; i < kSynthInstrumentsCount; i++)
+        {
+            snprintf(&interfaceGlobals.intrumentsNames[instrIdx][0],
+                     SAMPLE_NAME_SIZE,
+                     "%d. %s",
+                     SYNTH_INSTRUMENTS_START_IDX + i + 1,
+                     otSynthSlotLabel(i));
+            interfaceGlobals.ptrIntrumentsNames[instrIdx] =
+              &interfaceGlobals.intrumentsNames[instrIdx][0];
+            instrIdx++;
+        }
+    }
+#endif
 
     return instrIdx;
 }
@@ -1388,6 +1426,12 @@ void InterfacePopups::showProgressPopup(const char* text)
     display.setControlValue(progressBar, 0);
 
     display.synchronizeRefresh();
+}
+
+void InterfacePopups::setProgressPopupText(const char* text)
+{
+    textLines[0] = (char*)text;
+    display.refreshControl(textPopup);
 }
 
 void InterfacePopups::changePopupProgress(int8_t value)

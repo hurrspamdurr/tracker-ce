@@ -3,6 +3,7 @@
 
 #include "util_string.h"
 
+#include <algorithm>
 #include <string.h>
 
 void FileBrowser::start(FileSystem* fileSystem, FileBrowserData* fileBrowserData)
@@ -35,34 +36,75 @@ void FileBrowser::refresh()
     }
 
     int listNamesLen = listNamesOffset;
+    int folderBytesUsed = 0;
 
-    if (data->mode == kProjectBrowser || data->mode == kSamplesBrowser || data->mode == kModBrowser)
+    if (data->mode == kProjectBrowser || data->mode == kSamplesBrowser || data->mode == kModBrowser ||
+        data->mode == kAllFilesBrowser)
     {
-        if (folderList != nullptr)
-        {
-            delete[] folderList;
-            folderList = nullptr;
-        }
-
         folderListLength = data->maxBrowserListLen - listNamesOffset;
-        folderList = new char*[folderListLength];
+        char** folderOut = &data->browserList[listNamesLen];
 
+        const bool showAll = (data->mode == kAllFilesBrowser);
+        const bool atRoot = isRoot();
         fileSystem->listDirContents(
           data->currentPath,
           FileSystem::DirContentType::kFolders,
-          [](const char* name) { return strcasecmp(name, "workspace") != 0; },
+          [showAll, atRoot](const char* name)
+          {
+              if (name == nullptr || name[0] == '\0')
+              {
+                  return false;
+              }
+              if (showAll)
+              {
+                  if (atRoot)
+                  {
+                      if (strcasecmp(name, "System Volume Information") == 0)
+                      {
+                          return false;
+                      }
+                      if (name[0] == '.' && strcasecmp(name, ".system") != 0)
+                      {
+                          return false;
+                      }
+                  }
+                  return strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
+              }
+              return name[0] != '.' && strcasecmp(name, "workspace") != 0;
+          },
           data->fileNamesBuffer,
           data->fileNamesBufferSize,
           kMaxFileNameLen,
           folderListLength,
-          folderList);
+          folderOut);
 
-        // check is projects - selection list
+        for (int i = 0; i < folderListLength; ++i)
+        {
+            int endOff =
+              static_cast<int>((folderOut[i] - data->fileNamesBuffer) + strlen(folderOut[i]) + 1);
+            if (endOff > folderBytesUsed)
+            {
+                folderBytesUsed = endOff;
+            }
+        }
+
+        if (folderListLength > 1)
+        {
+            std::sort(folderOut,
+                      folderOut + folderListLength,
+                      [](const char* a, const char* b) { return strcasecmp(a, b) < 0; });
+        }
+
+        // check is projects / packages - selection list
         if (data->selectionEnabled && data->mode == kProjectBrowser)
         {
             assert(data->selectionList != nullptr);
             if (folderListLength > 0)
             {
+                const char* marker =
+                  (data->packageMarkerFile != nullptr && data->packageMarkerFile[0] != '\0')
+                    ? data->packageMarkerFile
+                    : "project.mt";
                 char path[kMaxFilePathLen + 1];
                 volatile int dstSize = sizeof(path);
                 int selectionIdx = listNamesOffset;
@@ -70,63 +112,87 @@ void FileBrowser::refresh()
                 for (int folder = 0; folder < folderListLength; folder++)
                 {
                     snprintf(
-                      path, dstSize, "%s%s/project.mt", data->currentPath, folderList[folder]);
-                    data->selectionList[selectionIdx++] = fileSystem->exists(path);
+                      path, dstSize, "%s%s/%s", data->currentPath, folderOut[folder], marker);
+                    data->selectionList[selectionIdx++] = fileSystem->exists(path) ? 1 : 0;
                 }
             }
         }
-
-        memcpy(
-          &data->browserList[listNamesLen], folderList, folderListLength * sizeof(folderList[0]));
-
-        delete[] folderList;
-        folderList = nullptr;
 
         // add valid folders
         listNamesLen += folderListLength;
         assert(listNamesLen <= data->maxBrowserListLen);
     }
 
-    if (data->mode == kSamplesBrowser || data->mode == kModBrowser)
+    if (data->mode == kSamplesBrowser || data->mode == kModBrowser ||
+        data->mode == kAllFilesBrowser)
     {
-        if (fileList != nullptr)
+        fileListLength = data->maxBrowserListLen - listNamesLen;
+        char** fileOut = &data->browserList[listNamesLen];
+        int remainingBytes = data->fileNamesBufferSize - folderBytesUsed;
+
+        if (fileListLength > 0 && remainingBytes > 0)
         {
-            delete[] fileList;
-            fileList = nullptr;
+            fileSystem->listDirContents(
+              data->currentPath,
+              FileSystem::DirContentType::kFiles,
+              [&](const char* name) mutable
+              {
+                  if (name == nullptr || name[0] == '\0')
+                  {
+                      return false;
+                  }
+                  if (data->mode == kAllFilesBrowser)
+                  {
+                      if (isRoot() && name[0] == '.')
+                      {
+                          return false;
+                      }
+                      return strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
+                  }
+                  if (name[0] == '.')
+                  {
+                      return false;
+                  }
+                  if (data->mode == kSamplesBrowser)
+                  {
+                      if (data->customExtension != nullptr)
+                      {
+                          return checkFilenameExtension(name, data->customExtension);
+                      }
+                      return checkFilenameExtension(name, kWavFileExtension);
+                  }
+                  if (data->mode == kModBrowser)
+                  {
+                      return checkFilenameExtension(name, kModFileExtension1) ||
+                             checkFilenameExtension(name, kModFileExtension2);
+                  }
+                  return false;
+              },
+              data->fileNamesBuffer + folderBytesUsed,
+              remainingBytes,
+              kMaxFileNameLen,
+              fileListLength,
+              fileOut);
+        }
+        else
+        {
+            fileListLength = 0;
         }
 
-        fileListLength = data->maxBrowserListLen - folderListLength - listNamesOffset;
-        fileList = new char*[fileListLength];
+        if (fileListLength > 1)
+        {
+            std::sort(fileOut,
+                      fileOut + fileListLength,
+                      [](const char* a, const char* b) { return strcasecmp(a, b) < 0; });
+        }
 
-        fileSystem->listDirContents(
-          data->currentPath,
-          FileSystem::DirContentType::kFiles,
-          [&](const char* name) mutable
-          {
-              if (data->mode == kSamplesBrowser)
-              {
-                  return checkFilenameExtension(name, kWavFileExtension);
-              }
-              if (data->mode == kModBrowser)
-              {
-                  return checkFilenameExtension(name, kModFileExtension1) ||
-                         checkFilenameExtension(name, kModFileExtension2);
-              }
-              return false;
-          },
-          data->fileNamesBuffer + (data->maxFileNameLen * folderListLength),
-          data->fileNamesBufferSize - (data->maxFileNameLen * folderListLength),
-          kMaxFileNameLen,
-          fileListLength,
-          fileList);
-
-        if (data->selectionEnabled && data->mode == kModBrowser)
+        if (data->selectionEnabled &&
+            (data->mode == kModBrowser || data->mode == kSamplesBrowser))
         {
             assert(data->selectionList != nullptr);
 
             if (fileListLength > 0)
             {
-                data->selectionList[0] = 0;
                 for (int position = listNamesLen; position < listNamesLen + fileListLength;
                      position++)
                 {
@@ -134,11 +200,6 @@ void FileBrowser::refresh()
                 }
             }
         }
-
-        memcpy(&data->browserList[listNamesLen], fileList, fileListLength * sizeof(fileList[0]));
-
-        delete[] fileList;
-        fileList = nullptr;
 
         // add valid files
         listNamesLen += fileListLength;
@@ -367,7 +428,50 @@ char* FileBrowser::getCurrentPath()
 
 bool FileBrowser::checkFilenameExtension(const char* filename, const char* extension)
 {
-    return hasFileExtension(filename, extension);
+    if (extension == nullptr || extension[0] == '\0')
+    {
+        return true;
+    }
+
+    const char* p = extension;
+    while (*p != '\0')
+    {
+        while (*p == ';' || *p == ',' || *p == '|' || *p == ' ' || *p == '\t')
+        {
+            ++p;
+        }
+        if (*p == '\0')
+        {
+            break;
+        }
+
+        char token[16]{};
+        size_t len = 0;
+        while (*p != '\0' && *p != ';' && *p != ',' && *p != '|')
+        {
+            if (len + 1 < sizeof(token))
+            {
+                token[len++] = *p;
+            }
+            ++p;
+        }
+        while (len > 0 && (token[len - 1] == ' ' || token[len - 1] == '\t'))
+        {
+            token[--len] = '\0';
+        }
+
+        const char* ext = (token[0] == '.') ? (token + 1) : token;
+        if (ext[0] == '\0' || strcmp(ext, "*") == 0)
+        {
+            return true;
+        }
+        if (hasFileExtension(filename, ext))
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 bool FileBrowser::createFolderInCurrentPath(char* folderName)

@@ -209,6 +209,9 @@ class cSampleEditor : public ModuleBase
     void setCommonFunctions();
     void setMainScreenFunctions();
     void setParamsScreenFunctions();
+    void setTextParamKeyboardFunctions();
+    void showTextParamKeyboard();
+    void openModularParamTextKeyboard(int paramIdx);
     void switchScreen(enScreenType s);
     void restoreFunctions();
     void setStopSeqFunctions();
@@ -225,6 +228,7 @@ class cSampleEditor : public ModuleBase
     void hideUselessControls();
 
     bool isCurrentSampleStereo();
+    void updateStereoStateOnApply();
     void prepareDisplayDataMainScreen();
 
     void reloadFrameData(enScreenType s);
@@ -340,6 +344,11 @@ class cSampleEditor : public ModuleBase
     int getParamsPagesCount();
     int getCurrentPageParams();
     bool areThereMoreThanOneParamsPage();
+    bool isModularPresetPage() const;
+    void openLoadEffectBrowser();
+    void openModularPresetLoadBrowser();
+    void openModularPresetSaveBrowser();
+    void resetModularEffectParams();
 
     //*******************
     float samplePosToTime(uint32_t pos);
@@ -408,6 +417,8 @@ class cSampleEditor : public ModuleBase
     bool isProcessedData;
 
     bool confirmedDataIsChanged;
+    bool confirmedSampleIsStereo = false;
+    bool undoSampleIsStereo = false;
     bool reloadOnEndSaving;
     uint8_t afterReloadInstrumentIdx;
     uint8_t beforeReloadInstrumentIdx;
@@ -424,6 +435,7 @@ class cSampleEditor : public ModuleBase
 
     // params screen
     char parameterValueLabel[kMaxParametersInEffect][16];
+    char parameterFileText[kMaxParametersInEffect][40] = {};
 
     char* const parameterValueLabelPtr[kMaxParametersInEffect] = {
         &parameterValueLabel[0][0], &parameterValueLabel[1][0],  &parameterValueLabel[2][0],
@@ -454,6 +466,7 @@ class cSampleEditor : public ModuleBase
     uint8_t selectedEffect = editorEffectDelay;
     uint8_t selectedPlace[enScreenType::screenTypeCount];
     uint8_t effectScreenPage = 0;
+    uint8_t mainScreenButtonPage = 0;
 
     const strEffectDefaultParams* effectDefaultParamsPtr = effectDefaultParamsTable;
     const strEffectDisplayConstantParams* effectDisplayConstantParamsPtr =
@@ -470,7 +483,6 @@ class cSampleEditor : public ModuleBase
 
     // Modular effect state & dynamic UI definitions
     uint16_t selectedEffectListIdx = 0;
-    uint16_t currentModularPluginIdx = 0;
     strEffectDisplayConstantParams s_modularEffectParams = {};
     char s_modularLabelStorage[kMaxParametersInEffect][8] = {};
     char s_modularUnitStorage[kMaxParametersInEffect][8] = {};
@@ -485,6 +497,9 @@ class cSampleEditor : public ModuleBase
     void loadModularEffectUI(const PtfxHeader& header);
     const strEffectDisplayConstantParams& getCurrentEffectDisplayParams() const;
     bool isParameterList(uint8_t paramIdx) const;
+    bool isParameterFile(uint8_t paramIdx) const;
+    bool isParameterText(uint8_t paramIdx) const;
+    const char* getParameterFileText(uint8_t paramIdx) const;
     uint8_t getParameterListCount(uint8_t paramIdx) const;
     char** getParameterListItems(uint8_t paramIdx) const;
 };

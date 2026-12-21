@@ -6,10 +6,16 @@ Built directly from the original Polyend firmware source code, Tracker CE opens 
 
 ### Download Firmware:
 
-See [Releases](https://github.com/polyend/tracker-ce/releases) for the latest downloads for all devices.
+##### Stable Releases: 
+* See [Releases](https://github.com/polyend/tracker-ce/releases) for the latest official downloads for all devices.
+* See [`CHANGELOG.md`](CHANGELOG.md) for the full list of changes in the official tagged releases.
 
-### What's New:
-See [`CHANGELOG.md`](CHANGELOG.md) for the full list of new features and improvements.
+##### Latest Beta Builds: 
+Automatically built from the latest changes in `main` (for all 3 devices):
+
+* Download the latest [Beta Firmware builds (`.zip`)](https://nightly.link/polyend/tracker-ce/workflows/build.yml/main/polyend-tracker-ce-firmware.zip)
+* Download the latest [SD Card Content (`.zip`)](https://nightly.link/polyend/tracker-ce/workflows/build.yml/main/polyend-tracker-ce-sd-card.zip) (`/System/`)
+* See [`UPCOMING.md`](UPCOMING.md) to find out what's new in these Beta Builds.
 
 ---
 
@@ -36,17 +42,20 @@ This unified codebase powers all three hardware instruments in the Tracker famil
 .
 ├── Makefile                # Unified top-level build & version management
 ├── version.mk              # Centralized version & build number configuration
-├── CHANGELOG.md            # Release history & feature highlights
+├── CHANGELOG.md            # Stable release history & feature highlights
+├── UPCOMING.md             # Unreleased changes currently in the beta builds
 ├── CONTRIBUTING.md         # Contribution rules & hardware testing workflow
 ├── LICENSE                 # MIT License (+ No Wholesale Commercial Clones & Precompiled Synth Terms)
 ├── NOTICE.md               # Third-party open-source attributions
-├── core/                   # Shared Tracker application, audio engine, UI & open synth engines
+├── core/                   # Shared Tracker application, audio engine, UI (GlobalFileBrowser, editors) & synth host glue
 ├── platforms/
 │   ├── mk66/               # Original Tracker (Kinetis MK66) HAL, drivers & linker scripts
 │   └── imx/                # Tracker+ & Tracker Mini (i.MX RT1051) HAL, drivers & linker scripts
 ├── synth/
 │   ├── include/PolySynth/  # PolySynth public headers & Open Synth SDK (synth/include/PolySynth/sdk/)
-│   └── lib/                # Precompiled libPolySynth.a & libPolyDSP.a + LICENSE-PROPRIETARY.txt
+│   ├── source/             # Open-source PolySynth host, PsynLoader, PolyDSP (Amplifier/Mixer) & Master FX
+│   └── prebuilt/           # Precompiled factory .psyn synth plugins + LICENSE-PROPRIETARY.txt
+├── synth-plugin-sdk/       # .psyn loadable Synth Engine SDK, builder & engines/ sources
 ├── util/                   # Shared C++ utility headers & third-party header libraries (ETL, magic_enum)
 ├── editor-fx-sdk/          # .ptfx Sample Editor plugin SDK, builder & effects/ sources
 └── docs/                   # User guides, SDK tutorials & architecture documentation
@@ -96,15 +105,21 @@ make original   # -> build/PolyendTracker_CE_1.0.0.ptf
 make plus       # -> build/TrackerPlus_CE_1.0.0.ptf
 make mini       # -> build/TrackerMini_CE_1.0.0.ptf
 
-# Build reference .ptfx Sample Editor effects into editor-fx-sdk/build/Effects/:
+# Build reference .ptfx Sample Editor effects into editor-fx-sdk/build/System/Effects/:
 make ptfx
+
+# Build open-source .psyn synth (CHIP.psyn) and stage all factory + open-source .psyn plugins into build/System/Synths/:
+make psyn
+
+# Or compile only the synth-plugin-sdk reference plugin (CHIP.psyn -> synth-plugin-sdk/build/):
+make -C synth-plugin-sdk
 
 # Clean all build directories:
 make clean
 ```
 
 ### 3. Version Management (`version.mk`)
-All firmware version numbers are defined in [`version.mk`](version.mk). The **Build** identifier displayed on the hardware under **Config > Firmware > Build** is automatically populated from the short Git commit hash (`git rev-parse --short=7 HEAD`):
+All firmware version numbers and per-device beta flags (`ORIGINAL_VER_BETA`, `PLUS_VER_BETA`, `MINI_VER_BETA`) are defined in [`version.mk`](version.mk). Setting a target's `*_VER_BETA := true` marks it as a beta build (displayed as e.g. `1.1.0b CE` on the device and appended with `b` in local `.ptf` filenames); flip it back to `false` before tagging a stable release. The **Build** identifier displayed on the hardware under **Config > Firmware > Build** is automatically populated from the short Git commit hash (`git rev-parse --short=7 HEAD`):
 
 ```bash
 # Show current version, Git build hash & output filenames
@@ -122,6 +137,8 @@ make bump-minor TARGET=all        # or TARGET=original | TARGET=plus | TARGET=mi
 1. Copy the generated `.ptf` file from `build/` (`PolyendTracker_*.ptf`, `TrackerPlus_*.ptf`, or `TrackerMini_*.ptf`) to the `/Firmware/` folder on your Tracker's microSD card.
    * *Note*: Keep `.ptf` filenames at **31 characters or fewer** so the Original Tracker's 32-byte `/Firmware/_fwinfo` bootloader buffer remains null-terminated.
 2. On the device, open **Config > Firmware > Firmware update**, select the `.ptf` file, and confirm.
+
+If you prefer a video, have a look here: https://youtu.be/1F6wx2ftFVA
 
 > **Bootloader Resilience & Emergency Firmware Recovery**:
 > * The Polyend Tracker bootloader is isolated from the application firmware:
@@ -141,10 +158,12 @@ Full user and developer documentation is available in [`docs/`](docs/Home.md) an
 * **User Guides**:
   * [Custom Themes & Fonts](docs/custom_themes_and_fonts.md) + [Live Web Editor](https://polyend.github.io/tracker-theme-editor/) ([`polyend/tracker-theme-editor`](https://github.com/polyend/tracker-theme-editor))
   * [Wavetable Envelopes, LFOs & Step FX](docs/wavetable_envelopes.md)
-  * [SD Card Image Viewer](docs/image_viewer.md)
+  * [File Manager & Built-In File Viewer](docs/info_viewer.md)
 * **Developer & Architecture Guides**:
+  * [Firmware Memory Map, Budgets & Subsystem Limits](docs/memory_map.md)
   * [Firmware Architecture, Hardware Limits & Developer Gotchas](docs/developer_guide.md)
-  * [Custom Synth Engine SDK](docs/custom_synth_sdk.md)
+  * [Global File Browser Developer Guide](docs/global_file_browser.md)
+  * [Custom Synth Engine & `.psyn` Plugin SDK](docs/custom_synth_sdk.md)
   * [Modular Sample Editor Effects & `.ptfx` Developer SDK](docs/modular_effects_system.md)
 
 ---
@@ -162,9 +181,9 @@ This repository is part of a growing open-source ecosystem around the Polyend Tr
 
 ## License
 
-* **Source Code, SDKs, Open Synth Engines (`core/synth/engines/`), `.ptfx` Sample Editor SDK (`editor-fx-sdk/`), Drivers & Utilities**: Licensed under the **MIT License with a Wholesale Commercial Clone Restriction** (see [`LICENSE`](LICENSE)).
+* **Source Code, SDKs, Open Synth Engines (`synth-plugin-sdk/`), `.ptfx` Sample Editor SDK (`editor-fx-sdk/`), PolySynth Host & DSP (`synth/source/`), Drivers & Utilities**: Licensed under the **MIT License with a Wholesale Commercial Clone Restriction** (see [`LICENSE`](LICENSE)).
   * **Musicians & Creators**: Using the firmware for commercial music production, albums, paid live performances/gigs, sample packs, and monetized streaming/YouTube content is **expressly permitted**.
-  * **Developers & Plugin Authors**: Reusing individual source files, drivers, DSP algorithms, UI widgets, or open-source C++ synth engines (`CHIP`, etc.) in your own open-source or commercial projects—and selling `.ptfx` Sample Editor plugins—is **expressly permitted** under the MIT License.
+  * **Developers & Plugin Authors**: Reusing individual source files, drivers, DSP algorithms, UI widgets, or open-source C++ synth engines (`CHIP`, etc.) in your own open-source or commercial projects—and selling custom `.ptfx` Sample Editor or custom `.psyn` synth plugins—is **expressly permitted** under the MIT License.
   * **No Wholesale Commercial Clones**: You may **not** sell compiled `.ptf` firmware builds, manufacture/sell commercial clone hardware running the Tracker firmware, or sell a direct port/wholesale clone of the complete Tracker application as a paid software product.
-* **Precompiled Synth & DSP Libraries (`synth/lib/libPolySynth.a`, `synth/lib/libPolyDSP.a`)**: Provided under the [Polyend Precompiled Synthesizer & DSP Library License](synth/lib/LICENSE-PROPRIETARY.txt), permitting free use on authentic Polyend hardware as well as personal/DIY non-commercial projects (commercial embedding of the precompiled `.a` binaries is prohibited).
+* **Precompiled Factory Synth Plugins (`synth/prebuilt/*.psyn`)**: Provided under the [Polyend Precompiled Factory Synthesizer Plugins License](synth/prebuilt/LICENSE-PROPRIETARY.txt), permitting free use on authentic Polyend hardware as well as personal/DIY non-commercial projects (commercial embedding or paid distribution of these proprietary factory `.psyn` binaries is prohibited).
 * **Third-Party Components**: See [`NOTICE.md`](NOTICE.md).

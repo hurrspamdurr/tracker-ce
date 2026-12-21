@@ -37,6 +37,8 @@ void cFileManager::updateExportProjectSamples()
 
 bool cFileManager::exportSound(uint8_t mode)
 {
+    stopAutosave();
+
     if (status != fmIdle && status != fmSavingProjectToWorkspace)
         return false;
     if (currentOperation != fmNoOperation && currentOperation != fmSaveWorkspaceProject)
@@ -105,6 +107,8 @@ bool cFileManager::exportSound(uint8_t mode)
 
 bool cFileManager::exportSoundRenderSelection(char* filePath)
 {
+    stopAutosave();
+
     if (status != fmIdle && status != fmSavingProjectToWorkspace)
         return false;
     if (currentOperation != fmNoOperation && currentOperation != fmSaveWorkspaceProject)
@@ -298,7 +302,10 @@ bool cFileManager::exportProjectSamples()
     if (currentOperation != fmNoOperation && currentOperation != fmSaveWorkspaceProject)
         return false;
 
-    createCurrentProjectFolderTree();
+    if (!createCurrentProjectFolderTree())
+    {
+        return false;
+    }
 
     char currentExportPath[PATCH_SIZE];
     volatile int pathSize = sizeof(currentExportPath);
@@ -476,7 +483,8 @@ uint32_t cFileManager::getTotalSamplesMemoryExported()
     int index = 0;
     for (index = currentInstrument; index > 0; index--)
     {
-        if (mtProject.instrument[index].isActive)
+        // After the last slot, currentInstrument is one past the array until the export ends.
+        if (index < kSampleInstrumentsCount && mtProject.instrument[index].isActive)
         {
             break;
         }

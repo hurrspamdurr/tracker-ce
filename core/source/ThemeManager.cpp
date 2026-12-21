@@ -2,9 +2,12 @@
 #include <string.h>
 
 #include "ThemeManager.h"
+#include "SdPaths.h"
+#include "SdTextFile.h"
 #include "Platform.h"
 #include "core/interface.h"
 #include "display.h"
+#include "util_string.h"
 
 #include "cr_section_macros.h"
 
@@ -13,13 +16,13 @@ Platform* ThemeManager::platform = nullptr;
 uint8_t ThemeManager::themeCount = 3;
 __NOINIT(EXTERNAL_RAM) char ThemeManager::themeNames[ThemeManager::kMaxCustomThemes][ThemeManager::kMaxNameLength];
 __NOINIT(EXTERNAL_RAM) const char* ThemeManager::themeNamePointers[ThemeManager::kMaxCustomThemes];
-__NOINIT(EXTERNAL_RAM) char ThemeManager::themeFilePaths[ThemeManager::kMaxCustomThemes][64];
+__NOINIT(EXTERNAL_RAM) char ThemeManager::themeFilePaths[ThemeManager::kMaxCustomThemes][ThemeManager::kMaxFilePathLength];
 uint8_t ThemeManager::currentThemeIndex = 0;
 
-uint8_t ThemeManager::fontCount = 2;
+uint8_t ThemeManager::fontCount = 1;
 __NOINIT(EXTERNAL_RAM) char ThemeManager::fontNames[ThemeManager::kMaxCustomFonts][ThemeManager::kMaxNameLength];
 __NOINIT(EXTERNAL_RAM) const char* ThemeManager::fontNamePointers[ThemeManager::kMaxCustomFonts];
-__NOINIT(EXTERNAL_RAM) char ThemeManager::fontFilePaths[ThemeManager::kMaxCustomFonts][64];
+__NOINIT(EXTERNAL_RAM) char ThemeManager::fontFilePaths[ThemeManager::kMaxCustomFonts][ThemeManager::kMaxFilePathLength];
 uint8_t ThemeManager::currentFontIndex = 0;
 
 __NOINIT(EXTERNAL_RAM) static char s_themeNamesBuffer[ThemeManager::kMaxCustomThemes * ThemeManager::kMaxNameLength];
@@ -37,6 +40,9 @@ void ThemeManager::ensureDefaultsInitialized()
         return;
     initialized = true;
 
+    memset(themeNamePointers, 0, sizeof(themeNamePointers));
+    memset(fontNamePointers, 0, sizeof(fontNamePointers));
+
     strcpy(themeNames[0], "Original");
     strcpy(themeNames[1], "Monochrome");
     strcpy(themeNames[2], "Anniversary");
@@ -45,20 +51,7 @@ void ThemeManager::ensureDefaultsInitialized()
     themeNamePointers[2] = themeNames[2];
 
     strcpy(fontNames[0], "Original");
-    strcpy(fontNames[1], "New");
     fontNamePointers[0] = fontNames[0];
-    fontNamePointers[1] = fontNames[1];
-}
-
-static bool hasExtension(const char* filename, const char* ext)
-{
-    if (!filename || !ext)
-        return false;
-    size_t flen = strlen(filename);
-    size_t elen = strlen(ext);
-    if (flen < elen)
-        return false;
-    return strcasecmp(filename + flen - elen, ext) == 0;
 }
 
 static inline int hexVal(char c)
@@ -1309,7 +1302,7 @@ static void scanAssetDirectory(
   int maxCount,
   char names[][ThemeManager::kMaxNameLength],
   const char* namePointers[],
-  char filePaths[][64],
+  char filePaths[][ThemeManager::kMaxFilePathLength],
   char* namesBuffer,
   size_t namesBufferSize,
   char* fileList[])
@@ -1331,7 +1324,7 @@ static void scanAssetDirectory(
     }
     else
     {
-        fs->mkdir(0, dirName);
+        SdPaths::ensureDir(fs, dirName);
         if (fs->exists(dirName))
             dirToScan = dirName;
         else if (fs->exists(dirNameSlash))
@@ -1358,7 +1351,7 @@ static void scanAssetDirectory(
         if (!fileName || strlen(fileName) == 0)
             continue;
 
-        snprintf(filePaths[count], 64, "%s/%s", dirToScan, fileName);
+        snprintf(filePaths[count], ThemeManager::kMaxFilePathLength, "%s/%s", dirToScan, fileName);
 
         strncpy(names[count], fileName, ThemeManager::kMaxNameLength - 1);
         names[count][ThemeManager::kMaxNameLength - 1] = '\0';
@@ -1376,16 +1369,21 @@ static void scanAssetDirectory(
 void ThemeManager::scanThemes()
 {
     ensureDefaultsInitialized();
+    memset(themeNamePointers, 0, sizeof(themeNamePointers));
     themeCount = 3;
     themeNamePointers[0] = themeNames[0];
     themeNamePointers[1] = themeNames[1];
     themeNamePointers[2] = themeNames[2];
 
+    FileSystem* fs = platform ? platform->getFileSystem() : nullptr;
+    std::string themesSlash = SdPaths::themesDir(fs);
+    std::string themesRel = themesSlash.substr(1);
+
     scanAssetDirectory(
       platform,
-      "Themes",
-      "/Themes",
-      [](const char* name) { return hasExtension(name, ".json"); },
+      themesRel.c_str(),
+      themesSlash.c_str(),
+      [](const char* name) { return hasFileExtension(name, "json"); },
       ".json",
       5,
       themeCount,
@@ -1401,15 +1399,19 @@ void ThemeManager::scanThemes()
 void ThemeManager::scanFonts()
 {
     ensureDefaultsInitialized();
-    fontCount = 2;
+    memset(fontNamePointers, 0, sizeof(fontNamePointers));
+    fontCount = 1;
     fontNamePointers[0] = fontNames[0];
-    fontNamePointers[1] = fontNames[1];
+
+    FileSystem* fs = platform ? platform->getFileSystem() : nullptr;
+    std::string fontsSlash = SdPaths::fontsDir(fs);
+    std::string fontsRel = fontsSlash.substr(1);
 
     scanAssetDirectory(
       platform,
-      "Fonts",
-      "/Fonts",
-      [](const char* name) { return hasExtension(name, ".ptfont"); },
+      fontsRel.c_str(),
+      fontsSlash.c_str(),
+      [](const char* name) { return hasFileExtension(name, "ptfont"); },
       ".ptfont",
       7,
       fontCount,
@@ -1470,34 +1472,9 @@ bool ThemeManager::applyTheme(uint8_t index)
         return false;
     }
 
-    auto [isOpen, file] = fs->openFile(themeFilePaths[index], FileSystem::FileOpenMode::kRead);
-    if (!isOpen || !file)
-    {
-        const char* altPath = (themeFilePaths[index][0] == '/') ? &themeFilePaths[index][1] : themeFilePaths[index];
-        std::tie(isOpen, file) = fs->openFile(altPath, FileSystem::FileOpenMode::kRead);
-    }
-    if (!isOpen || !file)
-    {
-        currentThemeIndex = 0;
-        display.setTheme(0);
-        mtInterface.refreshInterfaceControlsColors();
-        return false;
-    }
-
-    int32_t bytesRead = fs->readFile(s_fileReadBuffer, sizeof(s_fileReadBuffer) - 1, file);
-    fs->closeFile(file);
-
-    if (bytesRead <= 0)
-    {
-        currentThemeIndex = 0;
-        display.setTheme(0);
-        mtInterface.refreshInterfaceControlsColors();
-        return false;
-    }
-
-    s_fileReadBuffer[bytesRead] = '\0';
-
-    if (!parseThemeJson(s_fileReadBuffer, static_cast<size_t>(bytesRead), themeCustom))
+    size_t bytesRead = 0;
+    if (!SdTextFile::readAll(fs, themeFilePaths[index], s_fileReadBuffer, sizeof(s_fileReadBuffer), &bytesRead) ||
+        !parseThemeJson(s_fileReadBuffer, bytesRead, themeCustom))
     {
         currentThemeIndex = 0;
         display.setTheme(0);
@@ -1533,10 +1510,11 @@ const char* ThemeManager::getCurrentFontName()
 
 bool ThemeManager::applyFont(uint8_t index)
 {
-    if (index < 2)
+    ensureDefaultsInitialized();
+    if (index == 0)
     {
-        currentFontIndex = index;
-        display.setFont(index);
+        currentFontIndex = 0;
+        display.setFont(0);
         return true;
     }
 

@@ -89,7 +89,8 @@ void cSamplePlayback::update()
 {
     refreshLiveParams();
 
-    if (refreshSpectrum)
+    // A MIDI or synth instrument has no waveform; the request waits for a sample instrument.
+    if (refreshSpectrum && mtProject.values.lastUsedInstrument < kSampleInstrumentsCount)
     {
         strSampleMemory* editorSampleMemory =
           &mtProject.sampleMemory[mtProject.values.lastUsedInstrument];
@@ -140,6 +141,12 @@ void cSamplePlayback::update()
         {
             voiceStreamManager.refreshInstrumentSliceCache(mtProject.values.lastUsedInstrument);
         }
+        // The selection could still be moved among the old slices while detection ran.
+        if (editorInstrument->selectedSlice >= editorInstrument->sliceNumber)
+        {
+            editorInstrument->selectedSlice =
+              (editorInstrument->sliceNumber > 0) ? editorInstrument->sliceNumber - 1 : 0;
+        }
         refreshSlicePoints = 1;
         if (!sliceScreenMode2)
         {
@@ -176,6 +183,12 @@ void cSamplePlayback::start(uint32_t options)
     moduleRefresh = 1;
 
     loadedInstrumentType = mtSampleTypeWaveFile;
+
+    if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount ||
+        mtProject.values.lastUsedInstrument != displayedInstrument)
+    {
+        clearDisplayedTrack();
+    }
 
     //--------------------------------------------------------------------
     if (mtProject.values.lastUsedInstrument < kSampleInstrumentsCount)
@@ -329,6 +342,7 @@ void cSamplePlayback::stop()
         mtPopups.toggleNoteKeyboardPopup();
     }
 
+    clearDisplayedTrack();
     sequencer.stopManualNotes();
     sequencer.setMidiInVoiceMode(Sequencer::midiInVoiceMode_default);
     moduleRefresh = 0;
@@ -479,6 +493,17 @@ void cSamplePlayback::refreshLiveParams()
         return;
     }
 
+    if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount ||
+        mtProject.values.lastUsedInstrument != displayedInstrument)
+    {
+        clearDisplayedTrack();
+        if (mtPopups.getStepPopupState() == stepPopupNone)
+        {
+            refreshSpectrumProgress = 1;
+        }
+        return;
+    }
+
     calcPlayProgressValue();
 
     refreshGranularAutomation();
@@ -557,6 +582,26 @@ void cSamplePlayback::cancelPopups()
     }
 }
 
+void cSamplePlayback::clearDisplayedTrack()
+{
+    if (displayedTrack != kNoTrack)
+    {
+        instrumentPlayer[displayedTrack].clearTrackIsDisplayed();
+        instrumentPlayer[displayedTrack].clearEndDisplayTrackFlag();
+        displayedTrack = kNoTrack;
+    }
+
+    displayedInstrument = kNoInstrument;
+    playProgressValue = 0;
+    playProgressInSpectrum = 0;
+    refreshSpectrumProgress = 0;
+
+    if (progressCursor >= 0)
+    {
+        display.setControlValue(progressCursor, 0);
+    }
+}
+
 void cSamplePlayback::onEndTrackDisplay()
 {
     instrumentPlayer[displayedTrack].clearTrackIsDisplayed();
@@ -588,23 +633,37 @@ void cSamplePlayback::onEndTrackDisplay()
     }
 
     displayedTrack = kNoTrack;
+    displayedInstrument = kNoInstrument;
 }
 
 void cSamplePlayback::noteOnHandle(uint8_t channel, uint8_t note, uint8_t velocity, int16_t source)
 {
     sequencer.handleNoteOn(channel, note, velocity, source);
 
+    if (mtProject.values.lastUsedInstrument >= kSampleInstrumentsCount)
+    {
+        return;
+    }
+
+    if (displayedTrack != kNoTrack && displayedInstrument != mtProject.values.lastUsedInstrument)
+    {
+        clearDisplayedTrack();
+    }
+
     if (displayedTrack == engine.getLastUsedVoice())
     {
         instrumentPlayer[displayedTrack].setTrackIsDisplayed();
         instrumentPlayer[displayedTrack].clearEndDisplayTrackFlag();
+        displayedInstrument = mtProject.values.lastUsedInstrument;
         // akcja ustawia sie w audio engine - sequencer jej nie clearuje a tu tak - wiec seq gasi
         // progres a druga nuta na tym samym vocie z pada/midi nie
     }
-    else if (displayedTrack == -1)
+    else if (displayedTrack == kNoTrack)
     {
         displayedTrack = engine.getLastUsedVoice();
         instrumentPlayer[displayedTrack].setTrackIsDisplayed();
+        instrumentPlayer[displayedTrack].clearEndDisplayTrackFlag();
+        displayedInstrument = mtProject.values.lastUsedInstrument;
     }
 }
 
@@ -624,12 +683,12 @@ void cSamplePlayback::lightUpPadBoard()
     }
 
     bool isBeatSlice =
-      mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice;
+      lastUsedInstrumentIsBeatSlice();
 
-    if (isBeatSlice && mtProject.instrument[mtProject.values.lastUsedInstrument].sliceNumber > 0)
+    if (isBeatSlice && lastUsedInstrumentSliceCount() > 0)
     {
         for (uint8_t pad = 0;
-             pad < mtProject.instrument[mtProject.values.lastUsedInstrument].sliceNumber;
+             pad < lastUsedInstrumentSliceCount();
              pad++)
         {
             padsBacklight.setBackLayer(1, mtConfig.values.padsLightBack, pad);
@@ -650,7 +709,7 @@ static void functMiniMiddle(uint8_t state)
     // Hold is set to button function with Press state . We have to handle it by rejecting
     // repetitive states if we don't want hold.
 
-    if (mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice)
+    if (lastUsedInstrumentIsBeatSlice())
     {
         int note = mtProject.instrument[mtProject.values.lastUsedInstrument].selectedSlice +
                    FIRST_BEAT_SLICE_NOTE;
@@ -676,7 +735,7 @@ static void functPads(uint8_t pad, uint8_t state, int16_t velo)
     (void)velo;
 
     bool isBeatSlice =
-      mtProject.instrument[mtProject.values.lastUsedInstrument].playMode == playModeBeatSlice;
+      lastUsedInstrumentIsBeatSlice();
 
     if (state == buttonPress)
     {
@@ -1838,6 +1897,12 @@ static void changePlayModeSelection(int16_t value)
         //*******************************wavetable window size moze byc tylko potęgą 2
         // Jezeli length nie jest potega 2 trzeba go zrownac do najwiekszej mozliwej potegi 2
         uint16_t localMask = 2048;
+        // A size above the largest window, as a damaged or foreign instrument file can
+        // hold, may have no bit that the mask reaches, and the loop below would not end.
+        if (SP->editorInstrument->sample.wavetable_window_size > localMask)
+        {
+            SP->editorInstrument->sample.wavetable_window_size = localMask;
+        }
         while (!(SP->editorInstrument->sample.wavetable_window_size & localMask))
         {
             if ((SP->editorInstrument->sample.wavetable_window_size == 0))
@@ -3291,7 +3356,6 @@ void cSamplePlayback::onControlChangeReceive(int param, int value)
         editorInstrument = &mtProject.instrument[mtProject.values.lastUsedInstrument];
     }
 
-    editorInstrument = &mtProject.instrument[mtProject.values.lastUsedInstrument];
     changeControlChangeParam((ParamsCC)param, getControlChangeDelta((ParamsCC)param, value));
 }
 

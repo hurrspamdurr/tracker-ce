@@ -22,6 +22,7 @@ class cImg : public cDisplayControl
 
     uint16_t textStyle;
     int16_t textFont;
+    const uint8_t* ringHeadRow = nullptr;
 };
 
 #endif

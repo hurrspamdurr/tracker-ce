@@ -39,7 +39,6 @@ enum fileManagerStatus
     fmIdle = 0,
     fmBrowsingSamples,
     fmBrowsingFirmwares,
-    fmBrowsingGames,
     fmImportingSamplesToWorkspace,
     fmCopyingInstrumentsInWorkspace,
     fmDeleteingInstruments,
@@ -67,7 +66,6 @@ enum fileManagerStatus
     fmSaveEnd,
     fmBrowseSamplesEnd,
     fmBrowseFirmwaresEnd,
-    fmBrowseGamesEnd,
     fmImportSamplesEnd,
     fmCopyingInstrumentsEnd,
     fmDeleteInstrumentsEnd,
@@ -87,7 +85,6 @@ enum fileManagerStatus
     fmCopyError,
     fmBrowseSamplesError,
     fmBrowseFirmwaresError,
-    fmBrowseGamesError,
     fmImportSamplesError,
     fmCopyingInstrumentsError,
     fmDeleteInstrumentsError,
@@ -112,7 +109,6 @@ enum fileManagerOperation
     fmBrowseProjects,  // 6
     fmBrowseMods,      // 7
     fmBrowseFirmwares, // 8
-    fmBrowseGames,     // 8.5 ;>
 
     fmImportSamplesToWorkspace,   // 8.55 :>
     fmCopyInstrumentsInWorkspace, // 9
@@ -199,11 +195,10 @@ class cFileManager
 
     // getery
     bool projectExist(char* path, char* name);
-    uint8_t getBrowsedFilesList(char*** list, uint32_t** memoryList);
     uint8_t getProjectsList(char*** list);
     uint8_t getModsList(char*** list);
     uint8_t getFirmwaresList(char*** list);
-    uint8_t getGamesList(char*** list);
+    uint32_t getSampleFileMemoryUsage(const char* filePath, bool* outIsStereo = nullptr);
 
     uint8_t getCurrentPatternIndex(); // want to load
     uint8_t getLoadedPatternIndex();  // finished loading
@@ -236,8 +231,10 @@ class cFileManager
     bool saveProject(char* projectPathToSave = nullptr, char* projectNameToSave = nullptr);
 
     bool importSamplesToProject(
-      uint8_t fileFrom,
-      uint8_t fileTo,
+      const char* sourceDirPath,
+      char* const* sourceFileList,
+      uint16_t fileFrom,
+      uint16_t fileTo,
       uint8_t instrumentSlot,
       uint16_t dataFrom,
       uint16_t dataTo,
@@ -248,9 +245,7 @@ class cFileManager
                                     uint8_t copyInstrCount,
                                     uint8_t copyInstrDest);
 
-    bool browseSdCard(uint8_t* index);
     bool browseFirmwares();
-    bool browseGames();
 
     void createPatchesFolder();
 
@@ -258,12 +253,12 @@ class cFileManager
     const char* getModsDefaultPath();
     void createProjectsAndModFolders();
 
-    bool previevSamplefromSD(uint8_t index, uint16_t from, uint16_t to);
+    bool previevSamplefromSD(const char* filePath, uint16_t from, uint16_t to);
     bool stopPrevievSamplefromSD();
 
     bool deleteInstruments(uint8_t instrumentSlotFrom, uint8_t instrumentSlotTo);
 
-    bool loadWorkspacePattern(uint8_t index);
+    void loadWorkspacePattern(uint8_t index);
     const Sequencer::strPattern* loadWorkspacePatternToTempBuffer(uint8_t index);
 
     bool deleteProjectOrFolder(char* projectPath);
@@ -288,7 +283,7 @@ class cFileManager
 
     bool reloadSamplesFromWorkspace();
 
-    bool drawSampleWaveform(int16_t file_index,
+    bool drawSampleWaveform(const char* filePath,
                             std::vector<int8_t*>& lower,
                             std::vector<int8_t*>& upper);
     uint32_t getImportingSamplesCount();
@@ -299,6 +294,9 @@ class cFileManager
     bool saveWorkspacePatternNow(uint8_t index);
     bool loadPerformanceTrackToBuffer(uint8_t pattIndex, uint8_t trackIndex);
     bool isPatternLoading();
+    bool isPatternPreloaded(uint8_t index);
+    bool isPatternReadyOrLoading(uint8_t index);
+    void forgetPreloadedPattern();
     bool isPatternEmpty(uint8_t index);
 
     uint8_t getNextSongPattern();
@@ -353,9 +351,6 @@ class cFileManager
 
     void checkLoopParameters(struct strInstrument*);
 
-    char** getExplorerList();
-    int getExplorerListLength();
-    char* getExplorerPath();
     void createEmptyInstrumentInWorkspace(int idx, char* name, bool lofi = false);
     bool copySampleIntoWorkspaceInstrument(int idx,
                                            char* sourceFilePath,
@@ -366,14 +361,13 @@ class cFileManager
     void moveSampleMemory(int firstSlotToMoveInMemory, int32_t memory_offset);
 
     uint8_t calcFirstSlotToMoveInMemory(uint8_t calcStartSlot);
-    void resetBrowse();
 
     bool isFilePtiInstrument(char* file);
     uint32_t getSampleMemorySize(int fromSlot, int toSlot);
     void setDefaultActiveInstrument(struct strInstrument* targetInstrument);
     void removeWavExtensionFromName(char* fileName);
 
-    void copySampleNameWithoutExtension(char* sampleName, char* fileName, int maxLength);
+    void copySampleNameWithoutExtension(char* sampleName, const char* fileName, int maxLength);
 
     bool loadInstrumentFormFileStruct(strInstrument* instrument,
                                       strInstrumentFile* instrumentFile,
@@ -393,6 +387,8 @@ class cFileManager
 
     bool loadProjectFileFormFileStruct(strMtProject* project, strProjectFile* pFile);
     bool writeProjectFileToFileStruct(strMtProject* project, strProjectFile* pFile);
+    bool updateProjectFileMetadata(const char* projectDirPath);
+    bool updatePtiInstrumentName(const char* ptiFilePath);
 
     bool needImportModFileAfterNewProject() { return importModFileAfterNewProject; }
     void clearImportModFileAfterNewProject() { importModFileAfterNewProject = false; }
@@ -402,7 +398,7 @@ class cFileManager
     void clearWorkspace();
     bool createWorkspaceDirs();
 
-    void createCurrentProjectFolderTree();
+    bool createCurrentProjectFolderTree();
 
     bool isInstrumentStereo(int idx);
     void setInstrumentSampleAddress(int idx, uint16_t channelCount, uint32_t samplesCount);
@@ -422,7 +418,9 @@ class cFileManager
 
     uint32_t getWaveSizeAndHederIfValid(const char* fileName, strWavFileHeader& header);
     uint32_t getWaveSizeIfValid(const char* filename);
-    uint32_t getWaveSizeAfterConversion(const char* filename, bool countStereo);
+    uint32_t getWaveSizeAfterConversion(const char* filename,
+                                        bool countStereo,
+                                        bool* outIsStereo = nullptr);
 
     bool startNewInstrumentSampleLoad(int idx, char* samplePath, uint32_t& instrumentFileDataOffset);
     bool loadSampleData(int idx,
@@ -431,6 +429,7 @@ class cFileManager
                         bool loadPtiOnly);
 
     uint8_t saveInstrument(uint8_t idx);
+    bool saveInstrumentToPtiFile(uint8_t idx, const char* destPath);
     void writeInstrumentToFileStruct(strInstrument* instrument, strInstrumentFile* instrumentFile);
 
     FileManagerOperation::SampleChannelMode getSampleMode()
@@ -470,6 +469,11 @@ class cFileManager
     // wewnetrzne stany maszynki itp
     uint8_t currentOperation;
     uint8_t currentOperationStep;
+    // Pattern that loadWorkspacePattern() was asked for and update() has not started yet.
+    volatile uint8_t requestedPattern = 0;
+    // Pattern that a finished loadWorkspacePattern() left in the sequencer's buffer pattern;
+    // 0 once the buffer has been used for anything else.
+    volatile uint8_t preloadedPattern = 0;
     char currentCopyDestPath[PATCH_SIZE];
     bool forceOperation;
 
@@ -503,9 +507,8 @@ class cFileManager
     // glowne update / workspace ------------------------------------
     void updateImportModFile();
     void updateExportModFile();
-    void updateBrowseSamples();
     void updateBrowseFirmwares();
-    void updateBrowseGames();
+    void startRequestedPatternLoad();
     void updateLoadWorkspacePattern();
     void updateExportSound();
     void updateExportProjectSamples();
@@ -573,7 +576,7 @@ class cFileManager
 
     void moveMemory(uint8_t* memoryStart, uint8_t* memoryEnd, int32_t memoryOffset);
 
-    uint32_t getInstrumentSampleSizeIfValid(const char* filename);
+    uint32_t getInstrumentSampleSizeIfValid(const char* filename, bool* outIsStereo = nullptr);
 
     uint32_t currentInstrumentFileStructSize;
     uint8_t deleteEndSample;
@@ -581,7 +584,6 @@ class cFileManager
     uint32_t newSamplesSize = 0;
     uint32_t oldSamplesSize = 0;
 
-    uint8_t importCurrentFile;
     int8_t importStartSlot;
     int8_t importEndSlot;
 
@@ -600,34 +602,6 @@ class cFileManager
     void browseModsLocation();
     uint8_t modsListLength = 0;
     static char* modsList[list_length_max];
-
-    void browseGamesLocation();
-
-    void browseCurrentLocation();
-    void listOnlyFolderNames();
-    void processDirFileSizes();
-    void listOnlyWavFromActualPath();
-    void browseFinish();
-    void goUpInActualPath();
-
-    uint8_t explorerListLength = 0;
-    static char* explorerList[list_length_max];
-    char explorerCurrentPath[255] = { '/', 0 };
-    uint16_t explorerCurrentOffset;
-    uint8_t explorerDirLevel = 0;
-    uint8_t explorerFolderCount;
-
-    uint8_t listWavStage;
-
-    static const uint8_t PREVIOUS_POSITION_LIFO = 20;
-    uint8_t explorerPositionTable[PREVIOUS_POSITION_LIFO];
-    uint8_t explorerCurrentPosition;
-
-    uint8_t openCalcStart = 0;
-    uint8_t openCalcEnd = 0;
-    uint8_t openCurrentPos = 0;
-
-    static uint32_t currentFolderMemoryFileUsage[list_length_max];
 
     // export sound
     void exportSoundEnd();

@@ -21,8 +21,6 @@ __NOINIT(EXTERNAL_RAM) uint8_t externalRamFileManagerBuffL[READ_WRITE_BUFOR_SIZE
 __NOINIT(EXTERNAL_RAM) char* cFileManager::projectsList[cFileManager::list_length_max];
 __NOINIT(EXTERNAL_RAM) char* cFileManager::firmwaresList[cFileManager::list_length_max];
 __NOINIT(EXTERNAL_RAM) char* cFileManager::modsList[cFileManager::list_length_max];
-__NOINIT(EXTERNAL_RAM) char* cFileManager::explorerList[cFileManager::list_length_max];
-__NOINIT(EXTERNAL_RAM) uint32_t cFileManager::currentFolderMemoryFileUsage[cFileManager::list_length_max];
 __NOINIT(EXTERNAL_RAM) cFileManager::strImportFileDataCommon cFileManager::impFileData;
 
 cFileManager newFileManager;
@@ -46,8 +44,6 @@ void cFileManager::init(FileSystem* fileSystem, Synth* synth, bool stereoSampleM
     memset(projectsList, 0, sizeof(projectsList));
     memset(firmwaresList, 0, sizeof(firmwaresList));
     memset(modsList, 0, sizeof(modsList));
-    memset(explorerList, 0, sizeof(explorerList));
-    memset(currentFolderMemoryFileUsage, 0, sizeof(currentFolderMemoryFileUsage));
     memset(&impFileData, 0, sizeof(impFileData));
 
     fileTransfer.init(fileSystem);
@@ -59,6 +55,8 @@ void cFileManager::init(FileSystem* fileSystem, Synth* synth, bool stereoSampleM
 
 void cFileManager::update()
 {
+    startRequestedPatternLoad();
+
     if (currentOperation == fmNoOperation && !sequencer.isRenderMode())
     {
         autoSaveProjectToWorkspace();
@@ -73,9 +71,7 @@ void cFileManager::update()
         case fmOpenProject: projectOpen.update(); break;
         case fmCopyWorkspaceToProjects: projectSave.update(); break;
 
-        case fmBrowseSamples: updateBrowseSamples(); break;
         case fmBrowseFirmwares: updateBrowseFirmwares(); break;
-        case fmBrowseGames: updateBrowseGames(); break;
 
         case fmImportSamplesToWorkspace: sampleImport.update(); break;
         case fmCopyInstrumentsInWorkspace: instrumentCopy.update(); break;
@@ -213,8 +209,10 @@ bool cFileManager::openProject(char* path, char* name)
     return projectOpen.openProject(path, name);
 }
 
-bool cFileManager::importSamplesToProject(uint8_t fileFrom,
-                                          uint8_t fileTo,
+bool cFileManager::importSamplesToProject(const char* sourceDirPath,
+                                          char* const* sourceFileList,
+                                          uint16_t fileFrom,
+                                          uint16_t fileTo,
                                           uint8_t instrumentSlot,
                                           uint16_t dataFrom,
                                           uint16_t dataTo,
@@ -224,6 +222,8 @@ bool cFileManager::importSamplesToProject(uint8_t fileFrom,
     stopAutosave();
 
     return sampleImport.importSamplesToProject(
+      sourceDirPath,
+      sourceFileList,
       fileFrom,
       fileTo,
       instrumentSlot,
@@ -248,9 +248,13 @@ bool cFileManager::importSampleToProject(char* filePath, char* fileName, uint8_t
 bool cFileManager::importModAfterLoadNewProject(char* path, char* name)
 {
     // pobranie nazwy otwieranego projektu tu
-    strcpy(impFileData.path, path);
-    strcat(impFileData.path, "/");
-    strcat(impFileData.path, name);
+    int pathLen = snprintf(impFileData.path, sizeof(impFileData.path), "%s/%s", path, name);
+
+    // A file whose path does not fit could not be opened, so there is nothing to import.
+    if (pathLen >= (int)sizeof(impFileData.path))
+    {
+        return false;
+    }
 
     strcpy(impFileData.filename, name);
 
@@ -314,19 +318,47 @@ bool cFileManager::deleteInstruments(uint8_t instrumentSlotFrom, uint8_t instrum
     return instrumentDelete.deleteInstruments(instrumentSlotFrom, instrumentSlotTo);
 }
 
-bool cFileManager::loadWorkspacePattern(uint8_t index)
+// Called from the sequencer tick, which runs in the audio callback and must not use the SD
+// card, so the load is only asked for here; update() starts it.
+void cFileManager::loadWorkspacePattern(uint8_t index)
 {
     assert(index > 0);
+
+    if (preloadedPattern == index && requestedPattern == 0)
+    {
+        return;
+    }
+
+    preloadedPattern = 0;
+    requestedPattern = index;
+}
+
+void cFileManager::startRequestedPatternLoad()
+{
+    if (requestedPattern == 0)
+    {
+        return;
+    }
 
     stopAutosave(); // TODO: sprawdzic czy nie opoznia ladowania patternu
 
     // to wyjatek który moze byc wywolywany podczas exportu songa
     if (status != fmIdle && status != fmExportingSoundSong && status != fmExportingSoundSongStems &&
         status != fmSavingProjectToWorkspace)
-        return false;
+        return;
     if (currentOperation != fmNoOperation && currentOperation != fmExportSound &&
         currentOperation != fmSaveWorkspaceProject)
-        return false;
+        return;
+
+    DISABLE_GLOBAL_INTERRUPTS();
+    uint8_t index = requestedPattern;
+    requestedPattern = 0;
+    ENABLE_GLOBAL_INTERRUPTS();
+
+    if (index == 0)
+    {
+        return;
+    }
 
     currentPattern = index;
 
@@ -337,7 +369,6 @@ bool cFileManager::loadWorkspacePattern(uint8_t index)
 
     currentOperationStep = 0;
     currentOperation = fmLoadWorkspacePattern;
-    return true;
 }
 
 bool cFileManager::deleteProjectOrFolder(char* projectPath)
@@ -524,6 +555,13 @@ void cFileManager::setPatternStructChanged(uint8_t pattern)
 
 void cFileManager::setInstrumentStructChanged(uint8_t instrument)
 {
+    // Screens pass the current instrument, which can be a MIDI or synth instrument. Those have
+    // no slot here; their settings are saved with the project.
+    if (instrument >= kSampleInstrumentsCount)
+    {
+        return;
+    }
+
     changesFlags.instrument[instrument] = 1;
 }
 
@@ -613,10 +651,33 @@ void cFileManager::startAudioEngine()
 //-----------------------------------------------------------------------------------------------------
 //------------------------------------- -----------------------------------------------
 //-----------------------------------------------------------------------------------------------------
+bool cFileManager::isPatternPreloaded(uint8_t index)
+{
+    return index > 0 && preloadedPattern == index;
+}
+
+bool cFileManager::isPatternReadyOrLoading(uint8_t index)
+{
+    if (index == 0)
+    {
+        return false;
+    }
+    if (preloadedPattern == index || requestedPattern == index)
+    {
+        return true;
+    }
+    return (currentOperation == fmLoadWorkspacePattern) && (currentPattern == index);
+}
+
+void cFileManager::forgetPreloadedPattern()
+{
+    preloadedPattern = 0;
+}
+
 bool cFileManager::isPatternLoading()
 {
     return (status == fmLoadingPatternFromWorkspace) ||
-           (currentOperation == fmLoadWorkspacePattern);
+           (currentOperation == fmLoadWorkspacePattern) || (requestedPattern != 0);
 }
 
 bool cFileManager::projectExist(char* path, char* name)

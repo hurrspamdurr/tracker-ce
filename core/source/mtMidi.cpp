@@ -1,5 +1,9 @@
 #include "mtSequencer.h"
 
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
+
 #include "configEditor/configEditor.h"
 #include "instrumentEditor/instrumentEditor.h"
 #include "patternEditor/patternEditor.h"
@@ -47,6 +51,7 @@ void midiInit(UartMidi* uartMidi, UsbMidi* usbMidi)
     uartMidiReceiveActions.songPosition = handleJackSongPosition;
     uartMidiReceiveActions.continueMessage = receiveJackContinue;
     uartMidiReceiveActions.controlChange = handleJackControlChange;
+    uartMidiReceiveActions.programChange = handleJackProgramChange;
     uartMidi->setReceiveActions(&uartMidiReceiveActions);
 
     // usb
@@ -56,6 +61,7 @@ void midiInit(UartMidi* uartMidi, UsbMidi* usbMidi)
     usbMidiReceiveActions.noteOff = handleUsbNoteOff;
     usbMidiReceiveActions.songPosition = handleUsbSongPosition;
     usbMidiReceiveActions.controlChange = handleUSBControlChange;
+    usbMidiReceiveActions.programChange = handleUsbProgramChange;
 
     usbMidi->setReceiveActions(&usbMidiReceiveActions);
 }
@@ -301,6 +307,48 @@ void handleUSBControlChange(byte channel, byte number, byte value)
         IE->onControlChangeReceive(number, value);
         SP->onControlChangeReceive(number, value);
     }
+}
+
+static void handleProgramChange(byte channel, byte program)
+{
+    if ((channel != mtConfig.midi.programChangeInChannel) &&
+        (mtConfig.midi.programChangeInChannel != ALL_PROGRAM_CHANGE_CHANNELS))
+    {
+        return;
+    }
+
+    uint8_t targetPattern = (program & 0x7F) + 1;
+
+    if (sequencer.isPlay())
+    {
+        sequencer.sequencialSwitch_queuePattern(targetPattern);
+    }
+    else
+    {
+        sequencer.requestStoppedPatternSwitch(targetPattern);
+    }
+}
+
+void handleJackProgramChange(byte channel, byte program)
+{
+    if ((mtConfig.midi.programChangeInMode == programChangeIn_None) ||
+        (mtConfig.midi.programChangeInMode == programChangeIn_usb))
+    {
+        return;
+    }
+
+    handleProgramChange(channel, program);
+}
+
+void handleUsbProgramChange(byte channel, byte program)
+{
+    if ((mtConfig.midi.programChangeInMode == programChangeIn_None) ||
+        (mtConfig.midi.programChangeInMode == programChangeIn_jack))
+    {
+        return;
+    }
+
+    handleProgramChange(channel, program);
 }
 
 static uint32_t s_audioBlockStartUs = 0;
@@ -672,6 +720,8 @@ void sendMidiNoteOn(uint8_t note, uint8_t velo, uint8_t channel, bool toSynth)
 #ifdef FEATURE_SYNTH
         TrackerImpl::getInstance()->getSynth().getVirtualMidiPort()->sendNoteOn(
           note, velo, channel);
+#else
+        otSynthNoteOn(int(channel) - 1, note, velo);
 #endif
         return;
     }
@@ -703,6 +753,8 @@ void sendMidiNoteOff(uint8_t note, [[maybe_unused]] uint8_t velo, uint8_t channe
     {
 #ifdef FEATURE_SYNTH
         TrackerImpl::getInstance()->getSynth().getVirtualMidiPort()->sendNoteOff(note, 0, channel);
+#else
+        otSynthNoteOff(int(channel) - 1, note);
 #endif
         return;
     }

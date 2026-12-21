@@ -25,13 +25,31 @@ static_assert(PatternFileValidation::k16TracksPatternSize == sizeof(Sequencer::s
 
 void cFileManager::updateLoadWorkspacePattern()
 {
-    switch (currentOperationStep)
+    if (currentOperationStep == 0)
     {
-        case 0: savePatternToWorkspace(); break;
-        case 1: loadPatternFromWorkspace(currentPattern); break;
-        case 2: loadPatternFromWorkspaceFinish(); break;
-        default: stopOperationWithError(fmLoadPatternError); break;
+        savePatternToWorkspace();
+        if (currentOperation != fmLoadWorkspacePattern)
+        {
+            return;
+        }
     }
+
+    if (currentOperationStep == 1)
+    {
+        loadPatternFromWorkspace(currentPattern);
+        if (currentOperation != fmLoadWorkspacePattern)
+        {
+            return;
+        }
+    }
+
+    if (currentOperationStep == 2)
+    {
+        loadPatternFromWorkspaceFinish();
+        return;
+    }
+
+    stopOperationWithError(fmLoadPatternError);
 }
 
 //----------------------------------------------------------------------------------------
@@ -66,12 +84,21 @@ void cFileManager::loadPatternFromWorkspace(uint8_t index)
                                                        sizeof(Sequencer::strPattern),
                                                        fileWholeOnce);
 
+    // A pattern is saved by removing its file and writing a new one. When power is lost in
+    // between, a file of zero length is left behind. It holds nothing, so it is loaded like
+    // a pattern without a file instead of failing the load of the whole project.
+    if (loadStatus == fileTransferEnd && fileSystem->getFileSize(patternFilename) == 0)
+    {
+        loadStatus = fileTransferFileNoExist;
+    }
+
     if (loadStatus == fileTransferEnd)
     {
         size_t fileSize = fileSystem->getFileSize(patternFilename);
         if (validatePatternFileData(patternFilename, &fileManagerPatternBuffer, fileSize) &&
             sequencer.copyBufferToBufferPattern((uint8_t*)&fileManagerPatternBuffer))
         {
+            preloadedPattern = loadedPattern;
             report(" no blocking pattern load - success ", loadedPattern);
             moveToNextOperationStep();
             return;
@@ -81,6 +108,7 @@ void cFileManager::loadPatternFromWorkspace(uint8_t index)
     {
         sequencer.clearPattern(&fileManagerPatternBuffer);
         sequencer.copyBufferToBufferPattern((uint8_t*)&fileManagerPatternBuffer);
+        preloadedPattern = loadedPattern;
 
         report(" no blocking pattern load - file no exist ", patternFilename);
         sequencer.clearPattern(&fileManagerPatternBuffer);
@@ -191,6 +219,7 @@ bool cFileManager::loadWorkspacePatternNow(uint8_t index)
 
     snprintf(patternToLoad, PATCH_SIZE, cWorkspacePatternFileFormat, index);
     loadedPattern = index;
+    preloadedPattern = 0;
     Sequencer::strPattern* destPattern = sequencer.getPatternToLoadFromFile();
 
     if (!fileSystem->exists(patternToLoad))
@@ -356,6 +385,19 @@ bool cFileManager::readPatternFile(const char* filePath, Sequencer::strPattern* 
     return true;
 }
 
+// The player, the editors and the translations below index the steps of a track with its
+// length, and nothing but the size of a pattern file is checked when it is read.
+static void limitTrackLengths(Sequencer::strPattern* pattern)
+{
+    for (Sequencer::strPattern::strTrack& track : pattern->track)
+    {
+        if (track.length > Sequencer::MAXSTEP)
+        {
+            track.length = Sequencer::MAXSTEP;
+        }
+    }
+}
+
 void cFileManager::checkVersionAndTranslate(Sequencer::strPattern* pattern)
 {
 
@@ -365,6 +407,8 @@ void cFileManager::checkVersionAndTranslate(Sequencer::strPattern* pattern)
         {
             translatePatternFromFileVersion5ToFileVersion6(pattern);
         }
+
+        limitTrackLengths(pattern);
 
         if (pattern->header.fileStructureVersion[0] <= 1)
         {
@@ -390,6 +434,10 @@ void cFileManager::checkVersionAndTranslate(Sequencer::strPattern* pattern)
         {
             pattern->header.fileStructureVersion[i] = PATTERN_FILE_VERSION;
         }
+    }
+    else
+    {
+        limitTrackLengths(pattern);
     }
 
     translatePatternWithDifferentTrackCount(pattern);
@@ -605,11 +653,20 @@ bool cFileManager::loadPerformanceTrackToBuffer(uint8_t pattIndex, uint8_t track
       (Sequencer::strPattern*)sequencer.getPatternToLoadFromFile();
     Sequencer::strPattern* patternTo = &fileManagerPerformancePatternBuffer;
 
-    if (fileSystem->exists(patternToLoad))
+    // The file is read through the buffer in which a preloaded next pattern waits for the
+    // end of the current one. Ask for that pattern again.
+    DISABLE_GLOBAL_INTERRUPTS();
+    if (preloadedPattern != 0 && requestedPattern == 0)
     {
-        readPatternFile(patternToLoad, sequencer.getPatternToLoadFromFile());
+        requestedPattern = preloadedPattern;
     }
-    else
+    preloadedPattern = 0;
+    ENABLE_GLOBAL_INTERRUPTS();
+
+    // A read that fails leaves zeroed or partly read steps behind, and a zeroed step is a
+    // note of the first instrument, not an empty step.
+    if (!fileSystem->exists(patternToLoad) ||
+        !readPatternFile(patternToLoad, sequencer.getPatternToLoadFromFile()))
     {
         sequencer.clearPattern(patternFrom);
     }

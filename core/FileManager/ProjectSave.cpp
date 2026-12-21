@@ -5,6 +5,9 @@
 #include "fileManagerDefs.h"
 #include "fileTransfer.h"
 #include "midiCcExt.h"
+#ifndef PLATFORM_IMX
+#include "otSynth.h"
+#endif
 
 #if FILEMANAGER_HANDLE_SYNTH == 1
 #include "Synth.h"
@@ -116,7 +119,11 @@ float ProjectSave::getProgress()
 //=================================================================================================
 void ProjectSave::saveProjectInit()
 {
-    newFileManager.createCurrentProjectFolderTree();
+    if (!newFileManager.createCurrentProjectFolderTree())
+    {
+        operationError();
+        return;
+    }
 
     char projectSavePath[PATCH_SIZE];
     volatile int pathSize = sizeof(projectSavePath);
@@ -191,6 +198,11 @@ void ProjectSave::copyProject()
     saveMidiCcExtBeside(cProjectFileNameInWorkspace);
     if (!saveMidiCcExtBeside(destProjectFilePath))
         operationError();
+#ifndef PLATFORM_IMX
+    otSynthSaveBeside(cProjectFileNameInWorkspace);
+    if (!otSynthSaveBeside(destProjectFilePath))
+        operationError();
+#endif
 }
 
 bool ProjectSave::copyPaterns(int& idx)

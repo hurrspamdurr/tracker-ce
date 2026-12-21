@@ -2,6 +2,7 @@
 #define _MTSEQUENCER_H_
 
 #include "Platform.h"
+#include "internalTickClock.h"
 #include "mtChordDefs.h"
 #include "mtMidi.h"
 #include "mtStructs.h"
@@ -48,6 +49,7 @@ class Sequencer
         STEP_VELO_MIN = 0,
         STEP_VELO_MAX = 127,
         STEP_VELO_DEFAULT = -1,
+        STEP_VELO_OFF = -2,
     };
     enum enFillStep
     {
@@ -349,7 +351,7 @@ class Sequencer
                 }
                 bool hasAnyFx()
                 {
-                    return fx[0].type != 0 || fx[1].type != 0 || volume >= 0 || micromove >= 0;
+                    return fx[0].type != 0 || fx[1].type != 0 || volume != STEP_VELO_DEFAULT || micromove >= 0;
                 }
 
             } step[MAXSTEP + 1];
@@ -380,6 +382,8 @@ class Sequencer
         uint8_t selectionModeLastStep = 0;
 
         uint16_t sequencialSwitch_pattern = 0;
+        uint16_t sequencialSwitch_pendingPattern = 0;
+        volatile uint8_t midiProgramChange_pendingStoppedPattern = 0;
         bool sequencialSwitch_isArmed = 0;
         bool sequencialSwitch_loaded = 0;
         // Set by stop() in the audio callback, carried out by update().
@@ -771,6 +775,8 @@ class Sequencer
     void setSynthMute(MuteState muteState);
 
     void sequencialSwitch_changeNextPattern(int8_t delta);
+    void sequencialSwitch_queuePattern(uint8_t patternNumber);
+    void requestStoppedPatternSwitch(uint8_t patternNumber);
     void sequencialSwitch_SetReady();
     void sequencialSwitch_SetReadyNow();
     void sequencialSwitch_Reset();
@@ -789,6 +795,7 @@ class Sequencer
     void recEnable(bool enable);
     void stop(void);
     void stopManualNotes(void);
+    void onMaxTracksChanged(uint8_t maxTracks);
     void continueSong(uint8_t songPos);
     void loopCurrentPattern(uint8_t songPos);
     int16_t findSlotWithPattern();
@@ -963,6 +970,20 @@ class Sequencer
         player.preRollMetronomeEndCalback = preRollMetronomeEndCalback;
     };
 
+    // Pad-step direction. Playback only: not stored in the pattern.
+    // loops == kPadPlayInfinite stays reversed until stop.
+    // loops == kPadPlayPingPong alternates a forward pass and a backward pass.
+    // loops == kPadPlayRandom picks a random step inside the pattern each advance.
+    // Any other value is how many pattern loops the track stays reversed.
+    // stop() clears it. None of these modes write the pattern.
+    static constexpr uint8_t kPadPlayInfinite = 0;
+    static constexpr uint8_t kPadPlayRandom = 254;
+    static constexpr uint8_t kPadPlayPingPong = 255;
+    void setPadTrackReverse(uint8_t track, bool enabled, uint8_t loops);
+    bool padTrackReverseEnabled(uint8_t track) const;
+    void clearPadTrackReverse();
+    int16_t trackActualPos(uint8_t track) const;
+
   private:
     static constexpr int kTicksInStep = 576;
     static constexpr size_t kExternalTempoCounterSize = 24 * 2;
@@ -1063,6 +1084,9 @@ class Sequencer
     };
     void stop(StopContext context);
     void reloadPatternAfterStop();
+    void processPendingMidiProgramChange();
+    void stopForMissingNextPattern();
+    bool canReuseCurrentPattern(uint8_t patternNumber);
 
     strPattern* currentPattern;
     strPattern* bufferPattern;
@@ -1072,7 +1096,7 @@ class Sequencer
     int externalClockPulses = 0;
     int externalClocksToPlay = 0;
 
-    double internalTickAccumulatorUs = 0.0;
+    InternalTickClock internalTickClock;
 
     seqtimesec_t timeWithoutClockPulse = 0;
     int16_t externalClockCompensation_clockSignals = 0;

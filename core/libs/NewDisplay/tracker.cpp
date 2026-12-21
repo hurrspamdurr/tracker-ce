@@ -4,6 +4,7 @@
 #include "display.h"
 #include "trackerControl.h"
 
+#include <algorithm>
 #include <cstring>
 
 static void Number2Bitmaps(int16_t x, int16_t y, uint8_t font_x, uint8_t font_y, int16_t number);
@@ -199,6 +200,8 @@ cTracker::cTracker(strControlProperties* properties)
 {
     colorsCount = 21;
     colors = display.getTheme().patternTrackerColors;
+    dimFx1Color = ((colors[8] & 0xFEFEFE) >> 1) + ((colors[1] & 0xFEFEFE) >> 1);
+    dimFx2Color = ((colors[9] & 0xFEFEFE) >> 1) + ((colors[1] & 0xFEFEFE) >> 1);
 
     if (properties == nullptr)
     {
@@ -212,7 +215,7 @@ cTracker::cTracker(strControlProperties* properties)
         return;
     }
 
-    colors = (properties->colors == nullptr) ? colors : properties->colors;
+    setColors((properties->colors == nullptr) ? colors : properties->colors);
 
     tracks = (strTrackerPattern*)properties->data;
     posX = properties->x;
@@ -252,6 +255,8 @@ void cTracker::setValue(int value)
 void cTracker::setColors(const uint32_t* colors)
 {
     this->colors = colors;
+    dimFx1Color = ((colors[8] & 0xFEFEFE) >> 1) + ((colors[1] & 0xFEFEFE) >> 1);
+    dimFx2Color = ((colors[9] & 0xFEFEFE) >> 1) + ((colors[1] & 0xFEFEFE) >> 1);
 }
 
 void cTracker::setData(void* data)
@@ -323,6 +328,14 @@ void cTracker::update()
         tracksWidth = (800 - (rightOffset + leftOffset)) / 4;
         paramCount = 4;
     }
+
+    const uint8_t activeTracks =
+      (tracks->tracksCount > 0 && tracks->tracksCount <= strTrackerPattern::kTrackCount)
+        ? tracks->tracksCount
+        : strTrackerPattern::kTrackCount;
+    const uint8_t remainingTracks =
+      (tracks->firstVisibleTrack < activeTracks) ? (activeTracks - tracks->firstVisibleTrack) : 0;
+    columnsCount = std::min<uint8_t>(columnsCount, remainingTracks);
 
     if (tracks->popupMode & 1)
     {
@@ -482,6 +495,15 @@ void cTracker::lines()
         API_VERTEX2F(x, posY);
         API_VERTEX2F(x, posY + height);
     }
+    if (columnsCount > 0)
+    {
+        x = rightOffset + tracksWidth * columnsCount;
+        if (x < (799 - leftOffset))
+        {
+            API_VERTEX2F(x, posY);
+            API_VERTEX2F(x, posY + height);
+        }
+    }
 
     API_END();
 }
@@ -507,7 +529,11 @@ void cTracker::playHead()
         int16_t phx1 = 1;
         uint16_t phw = 798;
 
-        if (tracks->playheadStartTrack > 0 || tracks->playheadEndTrack < 7)
+        const uint8_t activeTracks =
+          (tracks->tracksCount > 0 && tracks->tracksCount <= strTrackerPattern::kTrackCount)
+            ? tracks->tracksCount
+            : strTrackerPattern::kTrackCount;
+        if (tracks->playheadStartTrack > 0 || (tracks->playheadEndTrack + 1) < activeTracks)
         {
             int16_t phx2;
             if (tracks->playheadStartTrack < tracks->playheadEndTrack)
@@ -521,7 +547,7 @@ void cTracker::playHead()
                 phx2 = tracks->playheadStartTrack;
             }
 
-            if (phx1 > (tracks->firstVisibleTrack + columnsCount) ||
+            if (phx1 >= (tracks->firstVisibleTrack + columnsCount) ||
                 phx2 < tracks->firstVisibleTrack)
             {
                 return;
@@ -531,7 +557,13 @@ void cTracker::playHead()
             phx1 = phx1 < (leftOffset + 1) ? leftOffset + 1 : phx1;
 
             phx2 = leftOffset + (phx2 + 1 - tracks->firstVisibleTrack) * tracksWidth;
-            phx2 = phx2 > (800 - rightOffset - 1) ? 800 - rightOffset - 1 : phx2;
+            const int16_t maxPhx2 =
+              std::min<int16_t>(800 - rightOffset - 1, leftOffset + columnsCount * tracksWidth - 1);
+            phx2 = phx2 > maxPhx2 ? maxPhx2 : phx2;
+            if (phx2 <= phx1)
+            {
+                return;
+            }
 
             phw = phx2 - phx1;
         }
@@ -607,9 +639,11 @@ void cTracker::calculateSelection()
         select2_x = select2_x - tracks->firstVisibleTrack;
         select2_x = rightOffset + select2_x * tracksWidth + tracksWidth - 2;
 
-        if (select2_x > 800 - rightOffset - 4)
+        const int16_t maxSelect2X =
+          std::min<int16_t>(800 - rightOffset - 4, rightOffset + columnsCount * tracksWidth - 2);
+        if (select2_x > maxSelect2X)
         {
-            select2_x = 800 - rightOffset - 4;
+            select2_x = maxSelect2X;
         }
 
         select1_y = select1_y - tracks->actualStep + 7;
@@ -736,7 +770,7 @@ void cTracker::selection()
 
     // aktualnie modyfikowany step
     if (tracks->selectState && tracks->actualTrack >= tracks->firstVisibleTrack &&
-        tracks->actualTrack <= tracks->firstVisibleTrack + columnsCount)
+        tracks->actualTrack < tracks->firstVisibleTrack + columnsCount)
     {
         uint16_t select_x =
           rightOffset + (tracks->actualTrack - tracks->firstVisibleTrack) * tracksWidth + 2;
@@ -916,7 +950,7 @@ void cTracker::drawRowNumbers(uint16_t* rowNumbers, bool showTrackEndLines)
 // tracks numbers
 void cTracker::tracksNumbers()
 {
-    if (!tracks->showTrackNames)
+    if (!tracks->showTrackNames || columnsCount == 0)
     {
         return;
     }
@@ -1161,6 +1195,8 @@ void cTracker::fxes1()
                     actualColor = colors[12];
                 else if (*text == '-')
                     actualColor = colors[8];
+                else if (text[1] == '-' && text[2] == '-')
+                    actualColor = dimFx1Color;
                 else
                     actualColor = colors[4];
             }
@@ -1213,6 +1249,8 @@ void cTracker::fxes2()
                     actualColor = colors[12];
                 else if (*text == '-')
                     actualColor = colors[9];
+                else if (text[1] == '-' && text[2] == '-')
+                    actualColor = dimFx2Color;
                 else
                     actualColor = colors[5];
             }
@@ -1295,7 +1333,7 @@ void cTracker::String2Bitmaps(int16_t x,
         }
 
         // if(font == &fonts[0])
-        if (string[0] == '-' && string[1] == '-')
+        if ((string[0] == '-' && string[1] == '-') || (string[1] == '-' && string[2] == '-'))
         {
             x += 11; // font->data['8'];
         }

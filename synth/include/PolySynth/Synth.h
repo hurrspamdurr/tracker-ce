@@ -46,6 +46,7 @@ class Synth
         kGrid,
         kPatches,
         kSamples,
+        kSynths,
     };
 
     using Allocator = std::function<void*(size_t bytes)>;
@@ -103,6 +104,20 @@ class Synth
 
     virtual std::vector<int> getInstrumentTypeIds() = 0;
 
+    struct PluginRescanResult
+    {
+        std::vector<int> addedTypeIds;
+        std::vector<int> updatedTypeIds;
+    };
+
+    virtual PluginRescanResult rescanPlugins() = 0;
+
+    virtual bool finishPluginReload(int instrumentTypeId) = 0;
+
+    virtual bool supportsRandomizePatch(int instrumentTypeId) = 0;
+
+    virtual bool randomizePatch(int instrumentTypeId, Patch& patch, uint32_t seed) = 0;
+
 #ifdef __cpp_lib_span // workaround c++17 in PlatformImx
     /**
      * Setup the synth using instruments and mixer.
@@ -131,6 +146,15 @@ class Synth
                                    std::span<AudioBufferRef> bufferAux,
                                    int instrumentId) = 0;
 #endif
+
+    [[nodiscard]] virtual bool isInstrumentIdle(int instrumentId) const = 0;
+
+    /**
+     * Check whether live audio rendering for `instrumentId` can be skipped for this block.
+     * When Voice Sleep is Off and the engine provides `tickIdle()`, advances idle voices here
+     * and returns true so silence still propagates without downstream audio wakeups.
+     */
+    virtual bool prepareSilentInstrument(int instrumentId) = 0;
 
     /**
      * Update the synth in audio thread.

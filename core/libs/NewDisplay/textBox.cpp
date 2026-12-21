@@ -203,9 +203,9 @@ int16_t cTextBox::getNextLineLength()
 
     uint16_t maxTextWidth = width - 5;
 
-    constexpr uint8_t MAX_WHITE_CHARTACTERS_IN_LINE = 30;
+    constexpr uint16_t MAX_WHITE_CHARTACTERS_IN_LINE = 256;
 
-    for (uint8_t whiteCharCounter = 0; whiteCharCounter < MAX_WHITE_CHARTACTERS_IN_LINE;
+    for (uint16_t whiteCharCounter = 0; whiteCharCounter < MAX_WHITE_CHARTACTERS_IN_LINE;
          whiteCharCounter++)
     {
 

@@ -110,12 +110,12 @@ void cKeyboard::update()
 
     API_END();
 
-    if (value <= 41)
+    if (value < KEYBOARD_SIZE)
         keyboardShift = 0;
     else
     {
         keyboardShift = 1;
-        value -= 42;
+        value -= KEYBOARD_SIZE;
     }
 
     API_COLOR(colors[1]);
@@ -193,7 +193,7 @@ void cKeyboard::update()
         }
     }
 
-    if (value >= 0)
+    if (value >= 0 && value < KEYBOARD_SIZE)
     {
         API_COLOR(colors[2]);
         API_LINE_WIDTH(kRedFrameWidth);
@@ -275,7 +275,7 @@ void cKeyboard::fillKeyboard()
             keyboard[i].w = 2 * offset_x - offset_x * 0.0667;
             keyboard[i].h = offset_y * 0.9330;
         }
-        else if ((i >= 34) && (i <= 40))
+        else if ((i >= 34) && (i <= 41))
         {
             if (i == 34)
                 keyboard[i].x = keyboard[0].x;
@@ -285,11 +285,11 @@ void cKeyboard::fillKeyboard()
             keyboard[i].w = offset_x - offset_x * 0.0667;
             keyboard[i].h = offset_y * 0.9330;
         }
-        else if (i == 41)
+        else if (i == 42)
         {
             keyboard[i].x = keyboard[i - 1].x + offset_x;
             keyboard[i].y = posY + 3 * offset_y;
-            keyboard[i].w = 5 * offset_x - offset_x * 0.0667;
+            keyboard[i].w = 4 * offset_x - offset_x * 0.0667;
             keyboard[i].h = offset_y * 0.9330;
         }
     }

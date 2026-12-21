@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "core/interface.h"
+#include "SdPaths.h"
 #include "ThemeManager.h"
 #include "configEditor/configEditor.h"
 #include "configEditor/configMenuActions.h"
@@ -9,7 +10,10 @@
 #include "core/songTimer.h"
 #include "core/titleBar.h"
 
-#include "imageViewer/imageViewer.h"
+#include "fileBrowser/GlobalFileBrowser.h"
+#include "fileManager/FileManagerModule.h"
+#include "games/gamesModule.h"
+#include "infoViewer/infoViewer.h"
 #include "instrumentEditor/instrumentEditor.h"
 #include "masterParams/masterParams.h"
 #include "patternEditor/patternEditor.h"
@@ -28,6 +32,7 @@
 #include "mtTest.h"
 
 #include "Platform.h"
+#include "Synth.h"
 #include "VoiceStreamManager.h"
 #include "config.h"
 #include "log.h"
@@ -53,7 +58,11 @@ extern uint8_t isAudioOutMuted();
 //=======================================================================
 //=======================================================================
 
-const uint8_t Interface::modulesCount = 13;
+#ifdef PLATFORM_IMX
+const uint8_t Interface::modulesCount = 14;
+#else
+const uint8_t Interface::modulesCount = 15;
+#endif
 const hModule Interface::modules[modulesCount] = {
     &projectEditor,    // 0
     &sampleImporter,   // 1
@@ -65,12 +74,20 @@ const hModule Interface::modules[modulesCount] = {
     &configEditor,     // 7
     &sampleRecorder,   // 8
     &performanceMode,  // 9
-    &imageViewer,      // 10
-    nullptr,           // 11
-    &masterParams,     // 12
+    &infoViewer,        // 10
+    &globalFileBrowser, // 11
+    &masterParams,      // 12
+    &fileManagerModule, // 13
+#ifndef PLATFORM_IMX
+    &gamesModule,       // 14
+#endif
 };
 
+#ifdef PLATFORM_IMX
 const uint8_t Interface::modulesButtonsCount = 11;
+#else
+const uint8_t Interface::modulesButtonsCount = 12;
+#endif
 const uint32_t Interface::modulesButtons[modulesButtonsCount][3] = {
     { interfaceButtonPerformance, 9, 0 },
     { interfaceButtonMaster, 12, 0 },
@@ -83,6 +100,9 @@ const uint32_t Interface::modulesButtons[modulesButtonsCount][3] = {
     { interfaceButtonSampleLoad, 1, 0 },
     { interfaceButtonSong, 4, 0 },
     { interfaceButtonConfig, 7, 0 },
+#ifndef PLATFORM_IMX
+    { interfaceButtonGame, 14, 0 },
+#endif
 };
 
 //=======================================================================
@@ -131,6 +151,22 @@ void Interface::begin(Platform* platform, Synth* synth)
 void Interface::update()
 {
     processOperatingMode();
+
+    if (platform != nullptr)
+    {
+        Usb* usb = platform->getUsb();
+        UsbAudio* usbAudio = platform->getUsbAudio();
+        const bool usbAudioInputActive =
+          usb != nullptr && usb->isAttached() && usbAudio != nullptr && usbAudio->isInputActive();
+        if (usbAudioInputActive != lastUsbAudioInputActive)
+        {
+            lastUsbAudioInputActive = usbAudioInputActive;
+            if (!isOnScreenModule(&sampleRecorder))
+            {
+                engine.refreshOutputSourceOutsideTheRecorder();
+            }
+        }
+    }
 
     if (onScreenModule != nullptr && onScreenModule->moduleRefresh)
         onScreenModule->update();
@@ -208,8 +244,7 @@ void Interface::doStartTasks()
                 firmwareVersionLabelFormatBeta,
                 PRODUCT_VER_1,
                 PRODUCT_VER_2,
-                PRODUCT_VER_3,
-                PRODUCT_BETA);
+                PRODUCT_VER_3);
     }
     else
     {
@@ -222,6 +257,7 @@ void Interface::doStartTasks()
     interfaceGlobals.currentFirmwareBuild = platform->getSystemInfo()->buildId;
 
     ThemeManager::init(platform);
+    randomNameGenerator.init(platform->getFileSystem());
     refreshThemeAndFontMenuOptions();
 
     songTimer.initControls();
@@ -244,7 +280,7 @@ void Interface::doStartTasks()
     display.processDisplayUpdateImmediate();
 
     engine.setHeadphonesVolume(mtConfig.audioCodecConfig.volume);
-    engine.setLineInOutType(mtConfig.general.lineInOutType);
+    engine.setLineInOutType(AudioStereoToMono::OutSignalType::stereo);
     engine.setPreviewVolume(mtConfig.general.previewVolume);
 }
 
@@ -266,6 +302,12 @@ void Interface::processStartScreen()
 #endif
             activateModule(&patternEditor, 0);
             unmuteAudioOutByKey();
+
+            if (!SdPaths::isSystemContentCurrent(fileSystem))
+            {
+                mtPopups.show(
+                  0, "SD /System/ content outdated", "Please update from Tracker CE", 5);
+            }
 
 #ifdef TRACKER_MINI
             platform->getBattery()->enableMonitoring();
@@ -316,6 +358,12 @@ void Interface::handleCardSlotAction(bool state)
 
     if (state)
     {
+#ifdef FEATURE_SYNTH
+        if (auto* synth = newFileManager.getSynth())
+        {
+            synth->rescanPlugins();
+        }
+#endif
         activateInterface();
     }
     else
@@ -421,6 +469,12 @@ void Interface::handleFileTransferMode(uint8_t state)
         if (fileSystem->remount())
         {
             voiceStreamManager.rebindAllInstrumentStreamFiles();
+#ifdef FEATURE_SYNTH
+            if (auto* synth = newFileManager.getSynth())
+            {
+                synth->rescanPlugins();
+            }
+#endif
         }
         voiceStreamManager.setSuspended(false);
         newFileManager.setWorkspaceSaveSuspended(false);
@@ -509,6 +563,22 @@ void Interface::deactivateModule(hModule module)
     previousModuleOptions = lastOptions;
 }
 
+hModule Interface::getPreviousModule() const
+{
+    return previousModule;
+}
+
+uint32_t Interface::getPreviousModuleOptions() const
+{
+    return previousModuleOptions;
+}
+
+void Interface::setPreviousModule(hModule module, uint32_t options)
+{
+    previousModule = module;
+    previousModuleOptions = options;
+}
+
 void Interface::switchModuleByButton(hModule module, uint8_t button, uint32_t options)
 {
     int8_t index = getButtonIndex(button);
@@ -563,6 +633,11 @@ void Interface::toggleActiveModule(uint8_t state)
                 uint32_t prevModuleOptions = previousModuleOptions;
 
                 activateModule(prevModule, prevModuleOptions);
+
+                // Hiding the module recorded it as its own predecessor. Put back the one
+                // it had, or it can no longer switch back to the previous module.
+                previousModule = moduleBeforeToggle;
+                previousModuleOptions = moduleBeforeToggleOptions;
                 return;
             }
         }
@@ -571,6 +646,9 @@ void Interface::toggleActiveModule(uint8_t state)
     {
         if (onScreenModule != nullptr)
         {
+            moduleBeforeToggle = previousModule;
+            moduleBeforeToggleOptions = previousModuleOptions;
+
             mtInterface.deactivateModule(onScreenModule);
             toggledState = 1;
         }
@@ -638,10 +716,10 @@ void interfaceEnvents(uint8_t event, void* param1, void* param2, void* param3)
         {
             break;
         }
-        case eventActivateImageViewer:
+        case eventActivateInfoViewer:
         {
             mtInterface.deactivateModule((hModule)param1);
-            mtInterface.activateModule(&imageViewer, param2 == nullptr ? 0 : *((uint8_t*)param2));
+            mtInterface.activateModule(&infoViewer, param2 == nullptr ? 0 : *((uint8_t*)param2));
             break;
         }
         case eventToggleActiveModule:

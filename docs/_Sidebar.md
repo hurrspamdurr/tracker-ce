@@ -6,12 +6,14 @@
 #### User Guides
 * **[Custom Themes & Fonts](custom_themes_and_fonts)**
 * **[Wavetable Envelopes & LFOs](wavetable_envelopes)**
-* **[SD Card Image Viewer](image_viewer)**
+* **[File Manager & File Viewer](info_viewer)**
 * **[Modular Effects (.ptfx)](modular_effects_system)**
 
 #### Developer & SDK Guides
+* **[Memory Map & Resource Limits](memory_map)**
 * **[Architecture, Limits & Gotchas](developer_guide)**
-* **[Custom Synth Engine SDK](custom_synth_sdk)**
+* **[Global File Browser](global_file_browser)**
+* **[Custom Synth Engine SDK (.psyn)](custom_synth_sdk)**
 * **[Modular Effects & PTFX SDK](modular_effects_system)**
 
 #### Ecosystem

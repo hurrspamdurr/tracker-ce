@@ -4,7 +4,7 @@
 #include "configEditor/configMenuActions.h"
 #include "ThemeManager.h"
 
-#include "imageViewer/imageViewerDefs.h"
+#include "infoViewer/infoViewerDefs.h"
 
 #include "polyassert.h"
 
@@ -17,22 +17,8 @@
 
 // clang-format off
 
-#ifdef TRACKER_MINI
-constexpr uint8_t baseMenuGroupCount = 8;
-constexpr uint8_t projectMenuGroupCount = 10;
-constexpr uint8_t generalMenuGroupCount = 9;
-#elif defined(PLATFORM_IMX)
-constexpr uint8_t baseMenuGroupCount = 7;
-constexpr uint8_t projectMenuGroupCount = 10;
-constexpr uint8_t generalMenuGroupCount = 12;
-#else
-constexpr uint8_t baseMenuGroupCount = 6;
-constexpr uint8_t projectMenuGroupCount = 10;
-constexpr uint8_t generalMenuGroupCount = 12;
-#endif
-
 // baza baz
-cMenuGroup menuBase(menuBase, 0, baseMenuGroupCount);
+cMenuGroup menuBase(menuBase, 0);
 //=====================================================================================================================================
 //=====================================================================================================================================
 //=====================================================================================================================================
@@ -41,22 +27,20 @@ cMenuGroup menuBase(menuBase, 0, baseMenuGroupCount);
 
 // grupy glowne
 
-cMenuGroup menuProject(menuBase, "Project Settings", projectMenuGroupCount);
-cMenuGroup menuGeneral(menuBase, "General", generalMenuGroupCount);
-cMenuGroup menuMidi(menuBase, "MIDI", 11);
+cMenuGroup menuProject(menuBase, "Project Settings");
+cMenuGroup menuGeneral(menuBase, "General");
+cMenuGroup menuMidi(menuBase, "MIDI");
 
-#ifdef PLATFORM_IMX
-cMenuGroup menuUsb(menuBase, "USB", 2);
-#endif
+cMenuGroup menuUsb(menuBase, "USB");
 
-cMenuGroup menuMetro(menuBase, "Metronome", 5);
-cMenuGroup menuFirmware(menuBase, "Firmware", 4);
+cMenuGroup menuMetro(menuBase, "Metronome");
+cMenuGroup menuFirmware(menuBase, "Firmware");
 
 #ifdef TRACKER_MINI
-cMenuGroup menuFunctionButtons(menuBase, "Fn buttons binding", 8);
+cMenuGroup menuFunctionButtons(menuBase, "Fn buttons binding");
 #endif
 
-cMenuGroup menuCredits(menuBase, "Info", 4);
+cMenuGroup menuCredits(menuBase, "Info");
 
 // elementy/////////
 
@@ -71,6 +55,7 @@ const strItemTypeListTextWithAction setupLimiterMode{ &mtProject.values.limiterM
 const strItemTypeListTextWithAction setupSendsMode{ &mtProject.values.sendsMode, 2, sendsModeTexts, setSendsMode };
 const strItemTypeListTextWithAction setupHeadroomMode{ &mtProject.values.isHeadroomEnabled, 2, onOffStateTexts, setHeadroomMode };
 const strItemTypeListTextWithAction setupSnapToZeroMode{ &mtProject.values.isSnapToZeroEnabled, 2, onOffStateTexts, setSnapToZeroMode };
+const strItemTypeListTextWithAction setupMaxTracks{ &mtProject.values.maxTracksMode, kMaxTracksModeCount, maxTracksTexts, setMaxTracks };
 
 cMenuItem melPerformanceSource(menuProject, "Performance presets", perfPresDesc, menuTypeItemListText, &setupPerfSource);
 cMenuItem melPatternDiv(menuProject, "Pattern divider", pattDivDesc, menuTypeItemListValues, &setupPatternDiv);
@@ -82,12 +67,13 @@ cMenuItem melLimiterMode(menuProject, "Limiter mode", limiterDesc, menuTypeItemL
 cMenuItem melSendsMode(menuProject, "Sends mode", sendsDesc,  menuTypeItemListTextWithAction, &setupSendsMode);
 cMenuItem melHeadroomMode(menuProject, "Extra headroom", headroomDesc,  menuTypeItemListTextWithAction, &setupHeadroomMode);
 cMenuItem melSnapToZeroMode(menuProject, "Snap to zero", snapToZeroDesc,  menuTypeItemListTextWithAction, &setupSnapToZeroMode);
+cMenuItem melMaxTracks(menuProject, "Max tracks", maxTracksDesc, menuTypeItemListTextWithAction, &setupMaxTracks);
 
 // general
 const strItemTypeListTextWithAction setupRadioRegion{ &mtConfig.general.radioRegion, 4, radioRegion, setRadioRegion };
 const strItemTypeListTextWithAction setupDispBrightness{ &mtConfig.general.dispBrightness, 3, brightness, setDisplayBrightness };
 strItemTypeListTextWithAction setupDispTheme{ &mtConfig.general.theme, DisplayThemes::kCount, themeChoices, setDisplayTheme };
-strItemTypeListTextWithAction setupDispFont{ &mtConfig.general.font, 2,  ptrFont, setDisplayFont };
+strItemTypeListTextWithAction setupDispFont{ &mtConfig.general.font, 1,  ptrFont, setDisplayFont };
 
 void refreshThemeAndFontMenuOptions()
 {
@@ -95,6 +81,15 @@ void refreshThemeAndFontMenuOptions()
     setupDispTheme.ptrText = ThemeManager::getThemeNames();
     setupDispFont.count = ThemeManager::getFontCount();
     setupDispFont.ptrText = ThemeManager::getFontNames();
+
+    if (mtConfig.general.theme >= setupDispTheme.count)
+    {
+        mtConfig.general.theme = 0;
+    }
+    if (mtConfig.general.font >= setupDispFont.count)
+    {
+        mtConfig.general.font = 0;
+    }
 }
 
 const strItemTypeListTextWithAction setupPadsBrightness{ &mtConfig.general.padsBrightness, 3, brightness, setPadsBrightness };
@@ -104,7 +99,8 @@ const strItemTypeListText setupHexMode{ &mtConfig.general.numberingMode, std::si
 const strItemTypeListText setupPadPreviewInPatternEdit{ &mtConfig.general.padPreviewInPatternEdit, 3, padPreviewInPatternEditTexts };
 const strItemTypeListText setupPatternArrangement{ &mtConfig.general.patternArrangement, 3, patternArrangementTexts };
 const strItemTypeListText setupPatternInfo{ &mtConfig.general.patternInfo, 3, patternInfoTexts };
-const strItemTypeListTextWithAction setupLineInOutType{ &mtConfig.general.lineInOutType, 3,  lineInOutType, setLineInOutType };
+const strItemTypeListText setupNoteDisplayMode{ &mtConfig.general.noteDisplayMode, std::size(noteDisplayModeTexts), noteDisplayModeTexts };
+const strItemTypeListText setupConfirmFileDelete{ &mtConfig.general.confirmFileDelete, std::size(fileManagerConfirmTexts), fileManagerConfirmTexts };
 
 #ifndef TRACKER_MINI
 cMenuItem melRadioReg(menuGeneral,
@@ -166,11 +162,16 @@ cMenuItem melPatternInfo(menuGeneral,
                          patternInfo,
                          menuTypeItemListText,
                          &setupPatternInfo);
-cMenuItem melLinInOutType(menuGeneral,
-                          "Line in channel",
-                          lineInChannelDesc,
-                          menuTypeItemListTextWithAction,
-                          &setupLineInOutType);
+cMenuItem melNoteDisplayMode(menuGeneral,
+                             "Note display",
+                             noteDisplayModeDesc,
+                             menuTypeItemListText,
+                             &setupNoteDisplayMode);
+cMenuItem melConfirmFileDelete(menuGeneral,
+                               "File Manager",
+                               confirmFileDeleteDesc,
+                               menuTypeItemListText,
+                               &setupConfirmFileDelete);
 
 //==================================================================================================================================================================
 // Metroneome
@@ -213,6 +214,10 @@ const strItemTypeListText notesOutModeSetup{ &mtConfig.midi.notesOutMode, 4, mid
 const strItemTypeListText notesInChanneletup{ &mtConfig.midi.notesInChannel, 17, notesChannel };
 const strItemTypeListText ccInModeSetup{ &mtConfig.midi.ccInMode, 4, midiIn };
 const strItemTypeListText ccInChannelSetup{ &mtConfig.midi.ccInChannel, 17, notesChannel };
+const strItemTypeListText programChangeInModeSetup{ &mtConfig.midi.programChangeInMode, 4, midiIn };
+const strItemTypeListText programChangeInChannelSetup{ &mtConfig.midi.programChangeInChannel,
+                                                       17,
+                                                       notesChannel };
 const strItemTypeListText middleCSetup{ &mtConfig.midi.middleC, 4, middleC };
 const strItemTypeListTextWithAction slaveClockCompSetup{ &mtConfig.midi.slaveClockComp, std::size(slaveClockComp),  slaveClockComp, setSlaveClockCompValue };
 
@@ -241,6 +246,16 @@ cMenuItem melCCInChannel(menuMidi,
                          supportedCcInDesc,
                          menuTypeItemListText,
                          &ccInChannelSetup);
+cMenuItem melProgramChangeInMode(menuMidi,
+                                 "Program Change in",
+                                 programChangeInDesc,
+                                 menuTypeItemListText,
+                                 &programChangeInModeSetup);
+cMenuItem melProgramChangeInChannel(menuMidi,
+                                    "Program Change in ch.",
+                                    programChangeInDesc,
+                                    menuTypeItemListText,
+                                    &programChangeInChannelSetup);
 cMenuItem melMiddleC(menuMidi, "Middle C", nullptr, menuTypeItemListText, &middleCSetup);
 cMenuItem melSlaveClockComp(menuMidi,
                             "Clock sync correction",
@@ -279,7 +294,6 @@ cMenuItem melResetConfig(menuFirmware,
 //==================================================================================================================================================================
 // USB
 
-#ifdef PLATFORM_IMX
 const strItemTypeActionButton usbStorageSetup{ usbStorageEnter, nullptr };
 const strItemTypeListTextWithAction usbAudioSetup{ &mtConfig.common.usbAudioMode,
                                               sizeof(kUsbAudioList)/sizeof(kUsbAudioList[0]), kUsbAudioList, usbAudioChange };
@@ -295,7 +309,6 @@ cMenuItem melUsbAudio(menuUsb,
 						  usbAudioDesc,
 						  menuTypeItemListTextWithAction,
                           &usbAudioSetup);
-#endif
 //==================================================================================================================================================================
 // File transfer
 // const strItemTypeActionButton startfileTransferSetup 		{ startFileTransferMode, nullptr};
@@ -305,34 +318,11 @@ cMenuItem melUsbAudio(menuUsb,
 //==================================================================================================================================================================
 // Credits & Info
 
-const strItemTypeActionButton creditsSetup{ openCreditsAction, nullptr };
-const strItemTypeActionButton manual1Setup{ openManual1Action, nullptr };
-const strItemTypeActionButton manual2Setup{ openManual2Action, nullptr };
-const strItemTypeActionButton manual3Setup{ openManual3Action, nullptr };
-
 cMenuItem melOpenCredits(menuCredits,
                          "About",
                          nullptr,
-                         menuTypeItemActionButton,
-                         &creditsSetup);
-
-cMenuItem melOpenManual1(menuCredits,
-                         &manualFolderNames[0][0],
-                         nullptr,
-                         menuTypeItemActionButton,
-                         &manual1Setup);
-
-cMenuItem melOpenManual2(menuCredits,
-                         &manualFolderNames[1][0],
-                         nullptr,
-                         menuTypeItemActionButton,
-                         &manual2Setup);
-
-cMenuItem melOpenManual3(menuCredits,
-                         &manualFolderNames[2][0],
-                         nullptr,
-                         menuTypeItemActionButton,
-                         &manual3Setup);
+                         menuItemTypeEmpty,
+                         nullptr);
 
 
 //==================================================================================================================================================================
@@ -419,12 +409,14 @@ void cConfigEditor::createConfigMenu()
 
 void cConfigEditor::hideConfigMenu()
 {
+    inlineInfoShown = 0;
 
     display.setControlHide(configLabel);
 
     display.setControlHide(configListControl);
     display.setControlHide(configBasemenuListControl);
     display.setControlHide(configSubmenuListControl);
+    display.setControlHide(creditsTextBox);
     display.setControlHide(frameControl);
     display.setControlHide(blankSpaceCover[0]);
     display.setControlHide(blankSpaceCover[1]);
@@ -470,7 +462,8 @@ void cConfigEditor::loadConfigTextList(strItemTypeListText* itemSetup)
     changeLabelText(7, "Apply");
     changeLabelText(6, "Cancel");
 
-    showConfigList4(2, *itemSetup->value, itemSetup->count, (char**)itemSetup->ptrText);
+    uint8_t start = (*itemSetup->value < itemSetup->count) ? *itemSetup->value : 0;
+    showConfigList4(2, start, itemSetup->count, (char**)itemSetup->ptrText);
 }
 
 void cConfigEditor::loadConfigValuesList(strItemTypeListValues* itemSetup)
@@ -542,8 +535,8 @@ void cConfigEditor::changeMenuListPosition(uint8_t list, int16_t value, uint8_t)
 
         if (menuBase.selectedItem + value < 0)
             menuBase.selectedItem = 0;
-        else if (menuBase.selectedItem + value > menuBase.childsCount - 1)
-            menuBase.selectedItem = menuBase.childsCount - 1;
+        else if (menuBase.selectedItem + value > menuBase.getCount() - 1)
+            menuBase.selectedItem = menuBase.getCount() - 1;
         else
             menuBase.selectedItem += value;
 
@@ -562,7 +555,7 @@ void cConfigEditor::changeMenuListPosition(uint8_t list, int16_t value, uint8_t)
         uint8_t start_position = submenu->selectedItem;
 
         uint8_t* item_selected = &submenu->selectedItem;
-        uint8_t item_max = submenu->childsCount - 1;
+        uint8_t item_max = submenu->getCount() - 1;
 
         if (*item_selected + value < 0)
             *item_selected = 0;
@@ -619,7 +612,7 @@ void cConfigEditor::refreshConfigMenu()
     assert(menuBase.getSelectedItem() < menuBase.getCount());
     changeLabelText(0, menuBase.getNames()[menuBase.getSelectedItem()]);
 
-    if (menuBase.getSelChild()->type == menuTypeGroup)
+    if (menuBase.getSelChild()->type == menuTypeGroup && activeSubmenu != &menuCredits)
     {
         assert(menuBase.getSelChild()->getSelectedItem() < menuBase.getSelChild()->getCount());
         changeLabelText(
@@ -633,6 +626,14 @@ void cConfigEditor::refreshConfigMenu()
     }
     else if (menuBase.type == menuTypeGroup)
     {
+        if (activeSubmenu == &menuCredits)
+        {
+            showInlineInfoPanel();
+            display.synchronizeRefresh();
+            return;
+        }
+
+        hideInlineInfoPanel();
         reloadSubmenu();
         showSubmenu();
 
@@ -819,7 +820,7 @@ void cConfigEditor::configListConfirm(uint8_t list_pos)
 // wykonywanie akcji/edycji na elemencie menu
 void cMenuGroup::executeItem()
 {
-    if (childs[selectedItem]->type != menuTypeItem)
+    if (childs[selectedItem] == nullptr || childs[selectedItem]->type != menuTypeItem)
         return;
 
     cMenuItem* selected_child = (cMenuItem*)childs[selectedItem];
@@ -854,9 +855,9 @@ void cMenuGroup::executeItem()
 
 void cMenuGroup::reloadValues()
 {
-    for (uint8_t i = 0; i < childsCount; i++)
+    for (uint8_t i = 0; i < getCount(); i++)
     {
-        if (childs[i]->type == menuTypeItem)
+        if (childs[i] != nullptr && childs[i]->type == menuTypeItem)
         {
             char* valueText = ((cMenuItem*)childs[i])->getValue();
 

@@ -15,19 +15,19 @@ struct strKey
     uint16_t h;
 };
 
-constexpr uint8_t KEYBOARD_SIZE = 42;
+constexpr uint8_t KEYBOARD_SIZE = 43;
 
 constexpr char charOnKeyboardSmall[KEYBOARD_SIZE] = { '1', '2', '3', '4', '5', '6', '7', '8', '9',
                                                       '0', 0,   'q', 'w', 'e', 'r', 't', 'y', 'u',
                                                       'i', 'o', 'p', '-', '+', 'a', 's', 'd', 'f',
                                                       'g', 'h', 'j', 'k', 'l', '@', 1,   'z', 'x',
-                                                      'c', 'v', 'b', 'n', 'm', 2 };
+                                                      'c', 'v', 'b', 'n', 'm', '.', 2 };
 
 constexpr char charOnKeyboardBig[KEYBOARD_SIZE] = { '1', '2', '3', '4', '5', '6', '7', '8', '9',
                                                     '0', 0,   'Q', 'W', 'E', 'R', 'T', 'Y', 'U',
                                                     'I', 'O', 'P', '-', '+', 'A', 'S', 'D', 'F',
                                                     'G', 'H', 'J', 'K', 'L', '@', 1,   'Z', 'X',
-                                                    'C', 'V', 'B', 'N', 'M', 2 };
+                                                    'C', 'V', 'B', 'N', 'M', '.', 2 };
 
 class cKeyboard : public cDisplayControl
 {

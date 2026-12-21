@@ -27,6 +27,7 @@
 #include "Audio.h"
 #include "Platform.h"
 #include "dspinst.h"
+#include "effect_envelope_steady.h"
 #include "mtSequencer.h"
 #include "play_memory.h"
 #include "util_math.h"
@@ -267,7 +268,27 @@ AUDIO_CORE_FLASH void AudioPlayMemory::envelopeNoteOn(uint8_t instr_idx, int8_t 
     envelope.wtPhase = 0;
     envelope.wtReleaseStartPhase = 0;
 
-    if (envelope.state == envelopePhaseIdle || envelope.state == envelopePhaseDelay)
+    if (samplePointsSource != nullptr)
+    {
+        if (samplePointsSource->stackedPlay.enable)
+        {
+            envelopeSwitchPhase(envelopePhaseForced);
+            envelope.count = samplePointsSource->envelope.count;
+            envelope.inc_hires =
+              envelope.count ? (-envelope.mult_hires) / envelope.count : (-envelope.mult_hires);
+            stackedPlay.enable = true;
+            stackedPlay.instr_idx = instr_idx;
+            stackedPlay.note = note;
+            stackedPlay.isPrev = false;
+        }
+        else
+        {
+            stackedPlay.enable = false;
+            envelopeSwitchPhase(samplePointsSource->envelope.state);
+            play(instr_idx, note);
+        }
+    }
+    else if (envelope.state == envelopePhaseIdle || envelope.state == envelopePhaseDelay)
     {
         if (envelope.passFlag)
             envelopeSwitchPhase(envelopePhaseSustain);
@@ -304,7 +325,27 @@ AUDIO_CORE_FLASH void AudioPlayMemory::envelopeNoteOnForPrev(uint8_t instr_idx, 
     envelope.wtPhase = 0;
     envelope.wtReleaseStartPhase = 0;
 
-    if (envelope.state == envelopePhaseIdle || envelope.state == envelopePhaseDelay)
+    if (samplePointsSource != nullptr)
+    {
+        if (samplePointsSource->stackedPlay.enable)
+        {
+            envelopeSwitchPhase(envelopePhaseForced);
+            envelope.count = samplePointsSource->envelope.count;
+            envelope.inc_hires =
+              envelope.count ? (-envelope.mult_hires) / envelope.count : (-envelope.mult_hires);
+            stackedPlay.enable = true;
+            stackedPlay.instr_idx = instr_idx;
+            stackedPlay.note = note;
+            stackedPlay.isPrev = true;
+        }
+        else
+        {
+            stackedPlay.enable = false;
+            envelopeSwitchPhase(samplePointsSource->envelope.state);
+            playForPrev(instr_idx, note);
+        }
+    }
+    else if (envelope.state == envelopePhaseIdle || envelope.state == envelopePhaseDelay)
     {
         if (envelope.passFlag)
             envelopeSwitchPhase(envelopePhaseSustain);
@@ -384,6 +425,7 @@ AUDIO_CORE_FLASH void AudioPlayMemory::envelopeNoteOff(void)
     {
         envelopeSwitchPhase(envelopePhaseIdle);
         stop();
+        AudioInterrupts();
         return;
     }
 
@@ -431,6 +473,7 @@ AUDIO_CORE_FLASH void AudioPlayMemory::envelopeSetIdle(void)
     //	__disable_irq();
     AudioNoInterrupts();
     envelope.pressedFlag = 0;
+    stackedPlay.enable = false;
     envelopeSwitchPhase(envelopePhaseIdle);
     AudioInterrupts();
     //	__enable_irq();
@@ -444,6 +487,12 @@ AUDIO_CORE_RAM void AudioPlayMemory::envelopeUpdate(audio_block_t* block)
 
     if (envelope.state == envelopePhaseIdle)
     {
+#ifdef AUDIO_NULL_IS_SILENCE
+        // an idle voice transmits nothing: downstream DSP, mixers and export taps treat missing blocks as silence
+        if (block)
+            AudioStream::release(block);
+        return;
+#else
         if (!block)
         {
             block = allocate();
@@ -454,6 +503,7 @@ AUDIO_CORE_RAM void AudioPlayMemory::envelopeUpdate(audio_block_t* block)
         transmit(block);
         AudioStream::release(block);
         return;
+#endif
     }
 
     if (!block)
@@ -491,6 +541,20 @@ AUDIO_CORE_RAM void AudioPlayMemory::envelopeUpdate(audio_block_t* block)
     {
         wtStep = (envelope.attack_count > 0) ? (65536u / envelope.attack_count) : 65536u;
         if (wtStep == 0) wtStep = 1;
+    }
+
+    // steady segment: the whole block with the gain in registers (effect_envelope_steady.h), the loop below keeps every other case
+    if (envelope.wtMode < 2 &&
+        env_steady::processBlock<AUDIO_BLOCK_SAMPLES>(p,
+                                                      envelope.mult_hires,
+                                                      envelope.inc_hires,
+                                                      envelope.count,
+                                                      envelope.state == envelopePhaseSustain && envelope.loopFlag &&
+                                                        envelope.pressedFlag))
+    {
+        transmit(block);
+        AudioStream::release(block);
+        return;
     }
 
     while (p < end)

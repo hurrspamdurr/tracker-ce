@@ -135,8 +135,12 @@ bool cFileManager::saveSampleDataToWorkspace(int idx)
         changesFlags.instrument[idx] = 1;
 
         // do instrument struct save
-        bool result = saveInstrumentStructToWorkspace(idx);
-        (void)result;
+        // Without the file there is nothing to write the sample into, and trying again
+        // on the next update would fail the same way for ever.
+        if (!saveInstrumentStructToWorkspace(idx))
+        {
+            stopOperationWithError(fmSaveError);
+        }
     }
     else if (saveStatus >= fileTransferError)
     {
@@ -388,6 +392,12 @@ void cFileManager::completeLoadedInstrumentStruct(int idx, bool success, uint32_
         //*******************************wavetable window size moze byc tylko potęgą 2
         // Jezeli length nie jest potega 2 trzeba go zrownac do najwiekszej mozliwej potegi 2
         uint16_t localMask = 2048;
+        // A size above the largest window, as a damaged or foreign instrument file can
+        // hold, may have no bit that the mask reaches, and the loop below would not end.
+        if (mtProject.instrument[idx].sample.wavetable_window_size > localMask)
+        {
+            mtProject.instrument[idx].sample.wavetable_window_size = localMask;
+        }
         while (!(mtProject.instrument[idx].sample.wavetable_window_size & localMask))
         {
             if ((mtProject.instrument[idx].sample.wavetable_window_size == 0))
@@ -507,8 +517,15 @@ uint32_t cFileManager::getWaveSizeIfValid(const char* filename)
     return getWaveSizeAndHederIfValid(filename, sampleHeader);
 }
 
-uint32_t cFileManager::getWaveSizeAfterConversion(const char* filename, bool countStereo)
+uint32_t cFileManager::getWaveSizeAfterConversion(const char* filename,
+                                                  bool countStereo,
+                                                  bool* outIsStereo)
 {
+    if (outIsStereo != nullptr)
+    {
+        *outIsStereo = false;
+    }
+
     strWavFileHeader sampleHeader = {};
 
     uint32_t wavDataSize = getWaveSizeAndHederIfValid(filename, sampleHeader);
@@ -532,11 +549,22 @@ uint32_t cFileManager::getWaveSizeAfterConversion(const char* filename, bool cou
     uint64_t samplesCount =
       (uint64_t)totalSamplesCountPerChannel * targetSampleRate / sampleHeader.sampleRate;
 
-    return samplesCount * ((countStereo && sampleHeader.numChannels >= 2) ? 4 : 2);
+    bool isStereo = (countStereo && sampleHeader.numChannels >= 2);
+    if (outIsStereo != nullptr)
+    {
+        *outIsStereo = isStereo;
+    }
+
+    return samplesCount * (isStereo ? 4 : 2);
 }
 
-uint32_t cFileManager::getInstrumentSampleSizeIfValid(const char* filename)
+uint32_t cFileManager::getInstrumentSampleSizeIfValid(const char* filename, bool* outIsStereo)
 {
+    if (outIsStereo != nullptr)
+    {
+        *outIsStereo = false;
+    }
+
     uint8_t wav_len = strlen(filename);
     if (wav_len < 5)
         return 0;
@@ -577,5 +605,12 @@ uint32_t cFileManager::getInstrumentSampleSizeIfValid(const char* filename)
         return 0;
     }
 
-    return fileSize - validation.dataOffset;
+    uint32_t dataSize = fileSize - validation.dataOffset;
+    if (outIsStereo != nullptr)
+    {
+        uint32_t sampleLen = instrumentFile.instrumentDataAndHeader.instrument.sample.length;
+        *outIsStereo = stereoSampleMode && sampleLen > 0 && dataSize == sampleLen * 4;
+    }
+
+    return dataSize;
 }

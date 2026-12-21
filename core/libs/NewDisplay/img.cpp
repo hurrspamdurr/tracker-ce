@@ -73,6 +73,7 @@ void cImg::setColors(const uint32_t* colors)
 
 void cImg::setData(void* data)
 {
+    ringHeadRow = static_cast<const uint8_t*>(data);
 }
 
 //--------------------------------------------------------------------------------
@@ -97,16 +98,36 @@ void cImg::update()
         y = posY - getProps.Height / 2;
     }
 
-    // API_LIB_WriteDataToCMD
-    // API_CMD_LOADIMAGE(value, 0);
-    // API_CMD_SETBITMAP(value, RGB565, 150, 150);
-
-    // API_BITMAP_HANDLE(12);
-    // API_CMD_SETBITMAP(value, PALETTED4444, 150, 150);
-
-    // API_BITMAP_HANDLE(12);
-    // API_BITMAP_SOURCE(value);
     API_SAVE_CONTEXT();
+
+    if (ringHeadRow != nullptr && getProps.Height >= 16)
+    {
+        const uint32_t visibleRows = getProps.Height / 16u;
+        const uint32_t ringSlots = visibleRows + 1u;
+        const uint32_t head = (*ringHeadRow) % ringSlots;
+        const uint32_t rowBytes = getProps.Width * 16u * 2u;
+        const uint32_t topRows = (ringSlots - head < visibleRows) ? (ringSlots - head) : visibleRows;
+        const uint32_t botRows = visibleRows - topRows;
+        const uint32_t topH = topRows * 16u;
+
+        API_COLOR(0xffffff);
+        API_CMD_SETBITMAP(value + head * rowBytes, RGB565, getProps.Width, topH);
+        API_BEGIN(BITMAPS);
+        API_VERTEX2F(x, y);
+        API_END();
+
+        if (botRows > 0)
+        {
+            const uint32_t botH = botRows * 16u;
+            API_CMD_SETBITMAP(value, RGB565, getProps.Width, botH);
+            API_BEGIN(BITMAPS);
+            API_VERTEX2F(x, y + static_cast<int16_t>(topH));
+            API_END();
+        }
+
+        API_RESTORE_CONTEXT();
+        return;
+    }
 
     API_CMD_SETBITMAP(value, RGB565, getProps.Width, getProps.Height);
 

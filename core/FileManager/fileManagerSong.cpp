@@ -15,6 +15,11 @@ void setPatternBitmask(int patternIdx, int trackIdx, bool value);
 AUDIO_CORE_RAM uint8_t cFileManager::getNextSongPattern()
 {
     strSong* song = &mtProject.song;
+    // A song that fills the whole playlist has no empty slot after its last one.
+    if (song->playlistPos >= SONG_MAX - 1)
+    {
+        return song->playlist[0];
+    }
     return song->playlist[song->playlistPos + 1] > 0 ? song->playlist[song->playlistPos + 1]
                                                      : song->playlist[0];
 }
@@ -50,7 +55,8 @@ void cFileManager::setSongPos(uint8_t pos)
 bool cFileManager::switchNextPatternInSong()
 {
     strSong* song = &mtProject.song;
-    if (song->playlist[++(song->playlistPos)] != PLAYLIST_EMPTY_SLOT)
+    if (song->playlistPos < SONG_MAX - 1 &&
+        song->playlist[++(song->playlistPos)] != PLAYLIST_EMPTY_SLOT)
     {
         return 1;
     }
@@ -100,7 +106,8 @@ void cFileManager::copySongTracks(char* currentProjectPath,
         sequencer.clearPattern(destPattern);
     }
 
-    while ((trackStartSrc + tracksNum) > kAllTracks || (trackStartDest + tracksNum) > kAllTracks)
+    const int maxTracks = getProjectMaxTracks();
+    while ((trackStartSrc + tracksNum) > maxTracks || (trackStartDest + tracksNum) > maxTracks)
     {
         tracksNum--;
 
@@ -135,7 +142,7 @@ void cFileManager::copySongTracks(char* currentProjectPath,
       !status || (mtProject.values.allPatternsBitmask[destBitmaskIdx] == 0 &&
                   mtProject.values.allPatternsBitmaskMidi[destBitmaskIdx] == 0);
 
-    if (tracksNum == kAllTracks || isDestPatternEmpty)
+    if (tracksNum == maxTracks || isDestPatternEmpty)
     {
         destPattern->track[0].length = srcPattern->track[0].length;
     }
@@ -175,8 +182,13 @@ void cFileManager::deleteTracks(char* currentProjectPath,
     {
         storeSongUndoRevision(srcPatternIdx);
 
+        const uint8_t maxTracks = getProjectMaxTracks();
         for (uint8_t track = 0; track < tracksNum; track++)
         {
+            if (track + trackStartSrc >= maxTracks)
+            {
+                break;
+            }
             sequencer.clearSingleTrack(&srcPattern->track[track + trackStartSrc]);
         }
 
